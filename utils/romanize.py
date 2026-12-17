@@ -2,8 +2,12 @@ import os
 import subprocess
 
 def uromanize(input_string, uroman_path):
-    """Convert non-Roman strings to Roman using the `uroman` perl package."""
+    """Convert text using the optional legacy Perl uroman implementation."""
+    if not uroman_path:
+        raise ValueError("A Perl uroman_path is required when the tokenizer cannot romanize itself.")
     script_path = os.path.join(uroman_path, "bin", "uroman.pl")
+    if not os.path.isfile(script_path):
+        raise FileNotFoundError(f"Perl uroman script not found: {script_path}; install the Python uroman package instead.")
 
     command = ["perl", script_path]
 

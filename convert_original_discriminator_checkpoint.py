@@ -1,6 +1,7 @@
 """Convert VITS discriminator checkpoint and add it to an already converted VITS checkpoint."""
 
 import argparse
+import warnings
 import torch
 
 from transformers.models.vits.modeling_vits import VitsModel
@@ -35,7 +36,10 @@ def convert_checkpoint(
     Copy/paste/tweak model's weights to transformers design.
     """
     if language_code is not None:
-        checkpoint_path = hf_hub_download(repo_id="facebook/mms-tts", subfolder=f"full_models/{language_code}", filename="D_100000.pth")
+        try:
+            checkpoint_path = hf_hub_download(repo_id="facebook/mms-tts", subfolder=f"full_models/{language_code}", filename="D_100000.pth")
+        except Exception as error:
+            raise FileNotFoundError(f"Discriminator checkpoint D_100000.pth was not found for MMS language code '{language_code}'.") from error
         generator_checkpoint_path = f"facebook/mms-tts-{language_code}"
     
     config = VitsConfig.from_pretrained(generator_checkpoint_path)
@@ -46,7 +50,11 @@ def convert_checkpoint(
     for disc in discriminator.discriminators:
         disc.apply_weight_norm()
 
-    checkpoint = torch.load(checkpoint_path, map_location=torch.device("cpu"))
+    try:
+        checkpoint = torch.load(checkpoint_path, map_location=torch.device("cpu"), weights_only=True)
+    except Exception as error:
+        warnings.warn(f"Safe weights_only checkpoint loading failed ({error}); falling back to unrestricted torch.load. Only load trusted checkpoints.")
+        checkpoint = torch.load(checkpoint_path, map_location=torch.device("cpu"), weights_only=False)
 
     # load weights
 

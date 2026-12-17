@@ -52,6 +52,10 @@ cd finetune-hf-vits
 pip install -r requirements.txt
 ```
 
+Set `HF_HUB_DISABLE_TELEMETRY=1` to disable Hugging Face Hub telemetry if desired.
+With `do_step_schedule_per_epoch: true`, `ExponentialLR` decays once at the end
+of each epoch; `warmup_ratio` applies only to the step based scheduler.
+
 1. Link your Hugging Face account so that you can pull/push model repositories on the Hub. This will allow you to save the finetuned weights on the Hub so that you can share them with the community and reuse them easily. Run the command:
 
 ```bash
@@ -92,17 +96,9 @@ pip install phonemizer
 <details>
   <summary>Open for details </summary>
     
-Some languages require to use `uroman` before feeding the text to `VitsTokenizer`, since currently the tokenizer does not support performing the pre-processing itself.
-
-To do this, you need to clone the uroman repository to your local machine and set the bash variable UROMAN to the local path:
-
-```sh
-git clone https://github.com/isi-nlp/uroman.git
-cd uroman
-export UROMAN=$(pwd)
-```
-
-The rest is taking care of by the training script. Don't forget to adapt the inference snippet as indicated [here](#use-the-finetuned-models).
+For languages with `is_uroman: true`, install the Python `uroman` package. The
+Hugging Face VITS tokenizer applies romanization automatically. The training
+script also accepts the old Perl checkout through `uroman_path` as a fallback.
 
 </details>
 
@@ -202,6 +198,44 @@ accelerate launch run_vits_finetuning.py --model_name_or_path MODEL_NAME_OR_PATH
 > The [training_config_examples](./training_config_examples) also contains two other examples, one to finetune a Gujarati checkpoint and another to finetune a Korean checkpoint. Those examples also shows how to track experiments using [wandb](https://github.com/wandb/wandb).
 
 
+## Fine-tune Amharic
+
+The `facebook/mms-tts-amh` tokenizer expects uromanized Latin input. Install the
+Python `uroman` package from requirements; the Hugging Face tokenizer performs
+romanization itself. Amharic text normalization must be enabled with
+`amharic_normalize: true`. The optional homophone folding table is provisional;
+enable `amharic_canonicalize_homophones` only after a native speaker confirms it.
+
+Convert the MMS generator and discriminator into the training checkpoint:
+
+```sh
+python convert_original_discriminator_checkpoint.py --language_code amh --pytorch_dump_folder_path ./mms-tts-amh-train
+```
+
+Prepare audio and tabular transcripts (`filename,text`; CSV or TSV). The builder
+resamples to mono 16 kHz, drops clips outside 1–20 seconds, and writes
+`train.parquet` and `validation.parquet` with an Audio column:
+
+```sh
+python prepare_dataset.py ./wavs ./transcripts.csv ./amharic_dataset
+```
+
+Use [`training_config_examples/finetune_mms_amh.json`](training_config_examples/finetune_mms_amh.json)
+as a starting point (batch 8, learning rate 2e-5, no fp16, held-out validation):
+
+```sh
+accelerate launch run_vits_finetuning.py ./training_config_examples/finetune_mms_amh.json
+```
+
+The config can resume with `"resume_from_checkpoint": "latest"` to restore the
+most recent `checkpoint-*` in `output_dir`. To start from a saved model without
+optimizer state, set `model_name_or_path` to a previous `output_dir` and choose
+a fresh output directory. For standalone synthesis:
+
+```sh
+python infer.py ./mms-tts-amh-finetuned "ሰላም ለዓለም" output.wav
+```
+
 ## 4. Inference
 
 You can use a finetuned model via the Text-to-Speech (TTS) [pipeline](https://huggingface.co/docs/transformers/main_classes/pipelines#transformers.pipeline) in just a few lines of code!
@@ -210,6 +244,7 @@ Just replace `ylacombe/vits_ljs_welsh_female_monospeaker_2` with your own model 
 ```python
 from transformers import pipeline
 import scipy
+from utils.amharic_text import normalize_amharic
 
 model_id = "ylacombe/vits_ljs_welsh_female_monospeaker_2"
 synthesiser = pipeline("text-to-speech", model_id) # add device=0 if you want to use a GPU
@@ -223,43 +258,23 @@ scipy.io.wavfile.write("finetuned_output.wav", rate=speech["sampling_rate"], dat
 
 The project includes a step-by-step notebook at [`notebooks/vits_kaggle_workflow.ipynb`](notebooks/vits_kaggle_workflow.ipynb). It inspects the runtime, compiles the Cython alignment extension, checks the model and dataset, exercises a batch and optimizer update, and can run a one-step training smoke test. Select a GPU accelerator in notebook settings before running the training checks.
 
-The dependency target is CPython 3.12. The requirements pin the Python-side libraries while leaving PyTorch to the Kaggle/Colab image so its CUDA-specific wheel is preserved. The versions are compatibility targets and have not been tested on this project in every hosted runtime. A CPU-only local environment can run syntax and basic diagnostics, but it does not replace GPU verification.
+The dependency target is CPython 3.13. The requirements pin the Python-side libraries while leaving PyTorch to the Kaggle/Colab image so its CUDA-specific wheel is preserved. The versions are compatibility targets and have not been tested on this project in every hosted runtime. A CPU-only local environment can run syntax and basic diagnostics, but it does not replace GPU verification.
 
 For datasets requiring authentication, add a Kaggle Secret named `HF_TOKEN`; the notebook reads it without displaying its value. Hub publishing is disabled in the notebook smoke configuration. MMS-derived models use the CC BY-NC 4.0 license; follow the model license for use and distribution.
 
 The inspection and debugging record, including verified fixes and untested items, is in [`reports/PROJECT_INSPECTION.md`](reports/PROJECT_INSPECTION.md).
 
-Note that if your model needs to use `uroman` to train, you also should apply the uroman package to your text inputs prior to passing them to the pipeline:
+For MMS tokenizers with `is_uroman: true`, install `uroman`; the tokenizer
+romanizes pipeline input automatically. Amharic inference should also normalize
+the Ge'ez text first, which [`infer.py`](infer.py) does:
 
 ```python
-import os
-import subprocess
 from transformers import pipeline
 import scipy
 
-model_id = "facebook/mms-tts-kor"
+model_id = "facebook/mms-tts-amh"
 synthesiser = pipeline("text-to-speech", model_id) # add device=0 if you want to use a GPU
-
-def uromanize(input_string, uroman_path):
-    """Convert non-Roman strings to Roman using the `uroman` perl package."""
-    script_path = os.path.join(uroman_path, "bin", "uroman.pl")
-
-    command = ["perl", script_path]
-
-    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    # Execute the perl command
-    stdout, stderr = process.communicate(input=input_string.encode())
-
-    if process.returncode != 0:
-        raise ValueError(f"Error {process.returncode}: {stderr.decode()}")
-
-    # Return the output as a string and skip the new-line character at the end
-    return stdout.decode()[:-1]
-
-text = "이봐 무슨 일이야"
-uromanized_text = uromanize(text, uroman_path=os.environ["UROMAN"])
-
-speech = synthesiser(uromanized_text)
+speech = synthesiser(normalize_amharic("ሰላም ለዓለም"))
 
 scipy.io.wavfile.write("finetuned_output.wav", rate=speech["sampling_rate"], data=speech["audio"][0])
 ```

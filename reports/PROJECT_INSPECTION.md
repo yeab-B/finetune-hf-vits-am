@@ -39,7 +39,7 @@ No circular imports were found in the repository source. The local `utils` packa
 | `run_vits_finetuning.py`, `main` | `do_train=false` left `train_dataloader=None`, then unconditionally computed its length and built training optimizers/schedulers. The advertised argument combination crashed later with an indirect error. | Medium | Fail early with an explicit message that this script performs evaluation during training and requires `do_train`. | Static source check and compileall. |
 | `run_vits_finetuning.py`, max sample selection | A requested max sample count greater than dataset size passed an out-of-range `range()` to `Dataset.select`. | Low | Cap selections at the current split length. | Static source check and compileall; Datasets unavailable. |
 | `run_vits_finetuning.py`, periodic evaluation | Model remained in training mode during validation, so dropout could perturb validation and generated samples. | Medium | Switch to eval mode during periodic/final validation and restore training mode afterward. | Static source check and compileall; actual deterministic eval is NOT TESTED. |
-| `requirements.txt` | Dependencies were unpinned and the final Cython entry had no trailing newline. Installation could resolve incompatible APIs and binary packages over time. | Medium | Pin project-facing libraries for CPython 3.12, leave runtime-managed PyTorch CUDA wheel intact, and document this policy. | Not installed in this environment; see compatibility status below. |
+| `requirements.txt` | Dependencies were unpinned and the final Cython entry had no trailing newline. Installation could resolve incompatible APIs and binary packages over time. | Medium | Pin project-facing libraries for CPython 3.13, leave runtime-managed PyTorch CUDA wheel intact, and document this policy. | Not installed in this environment; see compatibility status below. |
 
 ### Original and corrected snippets for the principal fixes
 
@@ -83,8 +83,8 @@ Other potential concerns—audio datasets with non-mono channels, checkpoint var
 
 ## Configuration and dependency status
 
-- **Selected Python target: 3.12.** Kaggle’s maintained notebook images track the latest image and the current image release line is Python 3.12; the runtime itself can change. Python 3.12 has binary-wheel support for the pinned NumPy/SciPy/Cython and PyTorch ecosystem. The local interpreter is Python 3.14, so target compatibility was not executed here.
-- `requirements.txt` pins Transformers 4.46.3, Datasets 3.1.0, Accelerate 1.1.1, Hugging Face Hub 0.26.2, NumPy 1.26.4, SciPy 1.14.1, Cython 3.0.11, Matplotlib 3.9.2, TensorBoard 2.18.0, W&B 0.18.7, and SoundFile 0.12.1. PyTorch is constrained to `>=2.5,<3` rather than fixed because Kaggle/Colab provide CUDA-specific wheels. These versions are a compatibility target, **not claimed as tested**.
+- **Selected Python target: 3.13.** The user’s Kaggle traceback shows CPython 3.13, so the project now targets that runtime. NumPy 2.1+ supports Python 3.13, and SciPy 1.15 was the first stable SciPy line with Python 3.13 wheels. The local interpreter is Python 3.14, so this target stack was not installed or tested here.
+- `requirements.txt` pins Transformers 4.46.3, Datasets 3.1.0, Accelerate 1.1.1, Hugging Face Hub 0.26.2, NumPy 2.2.6, SciPy 1.15.2, Cython 3.0.11, Matplotlib 3.10.7, TensorBoard 2.18.0, W&B 0.18.7, and SoundFile 0.12.1. PyTorch is constrained to `>=2.5,<3` rather than fixed because Kaggle/Colab provide CUDA-specific wheels. These versions are a compatibility target, **not claimed as tested**.
 - Current local environment: Python 3.14.10; torch 2.15.0; CUDA unavailable; Transformers, Datasets, Accelerate, Cython, TensorBoard, W&B, and pytest unavailable. Project Python sources compiled successfully after edits. Dependencies were not installed, and no model/dataset/checkpoint was downloaded.
 
 ## Test and execution status

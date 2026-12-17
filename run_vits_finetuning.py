@@ -4,6 +4,7 @@ Fine-tuning Vits for TTS.
 
 import logging
 import math
+import os
 import shutil
 import sys
 import tempfile
@@ -33,6 +34,7 @@ from transformers.trainer_pt_utils import LengthGroupedSampler
 from transformers.trainer_utils import get_last_checkpoint, is_main_process
 from transformers.utils import send_example_telemetry
 from utils import plot_alignment_to_numpy, plot_spectrogram_to_numpy, VitsDiscriminator, VitsModelForPreTraining, VitsFeatureExtractor, slice_segments, VitsConfig, uromanize
+from utils.data_validation import has_non_blank_tokens, validate_empty_token_fraction, validate_min_duration
 
 
 if is_wandb_available():
@@ -85,12 +87,6 @@ class ModelArguments:
             )
         },
     )
-    use_auth_token: bool = field(
-        default=None,
-        metadata={
-            "help": "The `use_auth_token` argument is deprecated and will be removed in v4.34. Please use `token`."
-        },
-    )
     trust_remote_code: bool = field(
         default=False,
         metadata={
@@ -127,7 +123,7 @@ class VITSTrainingArguments(TrainingArguments):
         default=True,
         metadata={
             "help": (
-                "Whether or not to perform scheduler steps per epoch or per steps. If `True`, the scheduler will be `ExponentialLR` parametrized with `lr_decay`."
+                "Whether to step the scheduler per epoch or per optimizer step. If `True`, ExponentialLR applies `lr_decay` at epoch end; warmup_ratio is ignored."
             )
         },
     )
@@ -232,13 +228,12 @@ class DataTrainingArguments:
         default=20.0,
         metadata={
             "help": (
-                "Truncate audio files that are longer than `max_duration_in_seconds` seconds to"
-                " 'max_duration_in_seconds`"
+                "Filter out audio clips longer than `max_duration_in_seconds` seconds."
             )
         },
     )
     min_duration_in_seconds: float = field(
-        default=0.0, metadata={"help": "Filter audio files that are shorter than `min_duration_in_seconds` seconds"}
+        default=1.0, metadata={"help": "Filter audio files shorter than this duration; use at least 1.0 second for VITS training."}
     )
     preprocessing_only: bool = field(
         default=False,
@@ -258,11 +253,14 @@ class DataTrainingArguments:
         },
     )
     eval_split_name: str = field(
-        default="test",
+        default=None,
         metadata={
-            "help": "The name of the training data set split to use (via the datasets library). Defaults to 'train'"
+            "help": "Dataset split to use for evaluation; if unset or equal to train, train is split with val_split_ratio."
         },
     )
+    val_split_ratio: float = field(default=0.05, metadata={"help": "Seeded fraction held out from train when no distinct eval split is selected."})
+    amharic_normalize: bool = field(default=False, metadata={"help": "Normalize Amharic text before tokenizer romanization."})
+    amharic_canonicalize_homophones: bool = field(default=False, metadata={"help": "Opt in to a provisional Amharic homophone spelling table; confirm with a native speaker first."})
     do_lower_case: bool = field(
         default=False,
         metadata={"help": "Whether the input text should be lower cased."},
@@ -279,6 +277,9 @@ class DataTrainingArguments:
                 "only. For English speech recognition, it should be set to `None`."
             )
         },
+    )
+    full_generation_sample_texts: Optional[List[str]] = field(
+        default=None, metadata={"help": "Optional fixed list of validation utterances to synthesize and log (3 are recommended)."}
     )
     uroman_path: str = field(
         default=None,
@@ -350,7 +351,7 @@ class DataCollatorTTSWithPadding:
         input_ids = [{model_input_name: feature[model_input_name]} for feature in features]
 
         # pad input tokens
-        batch = self.tokenizer.pad(input_ids, return_tensors="pt", return_attention_mask=self.forward_attention_mask)
+        batch = dict(self.tokenizer.pad(input_ids, return_tensors="pt", return_attention_mask=self.forward_attention_mask))
 
         # pad waveform
         waveforms = [np.array(feature["waveform"]) for feature in features]
@@ -375,9 +376,8 @@ class DataCollatorTTSWithPadding:
         )["input_features"].transpose(1, 2)
 
         batch["mel_scaled_input_features"] = mel_scaled_input_features
-        batch["speaker_id"] = (
-            torch.tensor([feature["speaker_id"] for feature in features]) if "speaker_id" in features[0] else None
-        )
+        if "speaker_id" in features[0]:
+            batch["speaker_id"] = torch.tensor([feature["speaker_id"] for feature in features])
 
         return batch
 
@@ -487,7 +487,7 @@ def log_on_trackers(
                 }
             )
         else:
-            logger.warn(f"audio logging not implemented for {tracker.name}")
+            logger.warning("audio logging not implemented for %s", tracker.name)
 
 
 def compute_val_metrics_and_losses(
@@ -534,8 +534,11 @@ def main():
 
     if not training_args.do_train:
         raise ValueError("This script currently requires --do_train; evaluation runs during training when --do_eval is set.")
-    if training_args.do_eval and data_args.eval_split_name is None:
-        raise ValueError("--do_eval requires a valid --eval_split_name.")
+    validate_min_duration(data_args.min_duration_in_seconds)
+    if not 0 < data_args.val_split_ratio < 1:
+        raise ValueError("--val_split_ratio must be between 0 and 1.")
+    if data_args.full_generation_sample_texts is not None and len(data_args.full_generation_sample_texts) != 3:
+        raise ValueError("--full_generation_sample_texts must contain exactly three validation utterances.")
 
     # Sending telemetry. Tracking the example usage helps us better allocate resources to maintain them. The
     # information sent is the one passed as arguments along with your Python/PyTorch versions.
@@ -561,7 +564,7 @@ def main():
         f"Process rank: {training_args.local_rank}, device: {training_args.device}, n_gpu: {training_args.n_gpu}"
         f"distributed training: {training_args.parallel_mode.value == 'distributed'}, 16-bits training: {training_args.fp16}"
     )
-    logger.info(f"Training/evaluation parameters {training_args}")
+    logger.info("Training/evaluation parameters %s", training_args)
 
     # Set the verbosity to info of the Transformers logger (on main process only):
     if is_main_process(training_args.local_rank):
@@ -589,23 +592,29 @@ def main():
     # 4. Load dataset
     raw_datasets = DatasetDict()
 
-    if training_args.do_train:
-        raw_datasets["train"] = load_dataset(
+    def load_configured_split(split_name):
+        local_root = data_args.dataset_name
+        if local_root and os.path.isdir(local_root):
+            parquet_files = {
+                name: os.path.join(local_root, f"{name}.parquet")
+                for name in (data_args.train_split_name, data_args.eval_split_name or "validation")
+                if os.path.isfile(os.path.join(local_root, f"{name}.parquet"))
+            }
+            if split_name in parquet_files:
+                return load_dataset("parquet", data_files=parquet_files, split=split_name, cache_dir=model_args.cache_dir)
+        return load_dataset(
             data_args.dataset_name,
             data_args.dataset_config_name,
-            split=data_args.train_split_name,
+            split=split_name,
             cache_dir=model_args.cache_dir,
             token=model_args.token,
         )
 
-    if training_args.do_eval:
-        raw_datasets["eval"] = load_dataset(
-            data_args.dataset_name,
-            data_args.dataset_config_name,
-            split=data_args.eval_split_name,
-            cache_dir=model_args.cache_dir,
-            token=model_args.token,
-        )
+    if training_args.do_train:
+        raw_datasets["train"] = load_configured_split(data_args.train_split_name)
+
+    if training_args.do_eval and data_args.eval_split_name and data_args.eval_split_name != data_args.train_split_name:
+        raw_datasets["eval"] = load_configured_split(data_args.eval_split_name)
 
     if data_args.audio_column_name not in next(iter(raw_datasets.values())).column_names:
         raise ValueError(
@@ -630,6 +639,11 @@ def main():
             "Make sure to set `--speaker_id_column_name` to the correct text column - one of "
             f"{', '.join(next(iter(raw_datasets.values())).column_names)}."
         )
+
+    if training_args.do_eval and raw_datasets.get("eval") is None:
+        split = raw_datasets["train"].train_test_split(test_size=data_args.val_split_ratio, seed=training_args.seed)
+        raw_datasets["train"], raw_datasets["eval"] = split["train"], split["test"]
+        logger.info("Created seeded validation split: %d train, %d eval rows", len(raw_datasets["train"]), len(raw_datasets["eval"]))
 
     # 5. Load config, tokenizer, and feature extractor
     #
@@ -681,16 +695,13 @@ def main():
     speaker_id_column_name = data_args.speaker_id_column_name
     filter_on_speaker_id = data_args.filter_on_speaker_id
     do_normalize = data_args.do_normalize
-    is_uroman = tokenizer.is_uroman
+    is_uroman = getattr(tokenizer, "is_uroman", False)
     uroman_path = None
-    if is_uroman:
-        uroman_path = data_args.uroman_path if data_args.uroman_path is not None else os.environ.get("UROMAN")
-        if uroman_path is None:
-            raise ValueError(
-            f"The checkpoint that you're using needs the uroman package, but this one is not specified."
-            "Make sure to clone the uroman package (`git clone https://github.com/isi-nlp/uroman.git`),"
-            "and to set `uroman_path=PATH_TO_UROMAN`."
-        )
+    import importlib.util
+    if is_uroman and importlib.util.find_spec("uroman") is None:
+        uroman_path = data_args.uroman_path or os.environ.get("UROMAN")
+        if not uroman_path:
+            raise ValueError("This tokenizer needs uroman. Install the `uroman` package, or provide optional Perl --uroman_path.")
 
     num_speakers = config.num_speakers
 
@@ -703,7 +714,7 @@ def main():
                 range(min(data_args.max_train_samples, len(raw_datasets["train"])))
             )
 
-        if data_args.max_eval_samples is not None:
+        if data_args.max_eval_samples is not None and "eval" in raw_datasets:
             raw_datasets["eval"] = raw_datasets["eval"].select(
                 range(min(data_args.max_eval_samples, len(raw_datasets["eval"])))
             )
@@ -740,13 +751,19 @@ def main():
         batch["labels"] = audio_inputs.get("input_features")[0]
 
         # process text inputs
-        input_str = batch[text_column_name].lower() if do_lower_case else batch[text_column_name]
+        input_str = batch[text_column_name]
+        if data_args.amharic_normalize:
+            from utils.amharic_text import normalize_amharic
+            input_str = normalize_amharic(input_str, data_args.amharic_canonicalize_homophones)
+        input_str = input_str.lower() if do_lower_case else input_str
         
-        if is_uroman:
+        if is_uroman and uroman_path:
             input_str = uromanize(input_str, uroman_path=uroman_path)
         string_inputs = tokenizer(input_str, return_attention_mask=False)
 
         batch[model_input_name] = string_inputs.get("input_ids")[: max_tokens_length + 1]
+        # VITS reserves token id 0 for the interspersed blank symbol.
+        batch["empty_tokens"] = int(not has_non_blank_tokens(batch[model_input_name], blank_token_id=0))
         batch["waveform_input_length"] = len(sample["array"])
         batch["tokens_input_length"] = len(batch[model_input_name])
         batch["waveform"] = batch[audio_column_name]["array"]
@@ -767,7 +784,7 @@ def main():
     # max_input_length
     def is_audio_in_length_range(length, text):
         length_ = len(length["array"])
-        return (length_ > min_input_length and length_ < max_input_length) and text is not None
+        return (length_ >= min_input_length and length_ <= max_input_length) and text is not None
 
     with training_args.main_process_first(desc="filter audio lengths"):
         vectorized_datasets = raw_datasets.filter(
@@ -785,6 +802,15 @@ def main():
             num_proc=num_workers,
             desc="preprocess train dataset",
         )
+
+    dropped_empty = sum(dataset["empty_tokens"].count(1) for dataset in vectorized_datasets.values())
+    total_rows = sum(len(dataset) for dataset in vectorized_datasets.values())
+    if dropped_empty:
+        logger.warning("Dropping %d rows with zero non-blank tokens", dropped_empty)
+        validate_empty_token_fraction(dropped_empty, total_rows)
+        vectorized_datasets = DatasetDict({name: dataset.filter(lambda empty: empty == 0, input_columns=["empty_tokens"]) for name, dataset in vectorized_datasets.items()})
+    else:
+        vectorized_datasets = DatasetDict({name: dataset.remove_columns("empty_tokens") for name, dataset in vectorized_datasets.items()})
 
     with training_args.main_process_first(desc="filter tokens lengths"):
         vectorized_datasets = vectorized_datasets.filter(
@@ -861,10 +887,13 @@ def main():
     )
 
     with training_args.main_process_first():
-        input_str = data_args.full_generation_sample_text
-        if is_uroman:
-            input_str = uromanize(input_str, uroman_path=uroman_path)
-        full_generation_sample = tokenizer(input_str, return_tensors="pt")
+        sample_texts = data_args.full_generation_sample_texts or [data_args.full_generation_sample_text] * 3
+        if data_args.amharic_normalize:
+            from utils.amharic_text import normalize_amharic
+            sample_texts = [normalize_amharic(text, data_args.amharic_canonicalize_homophones) for text in sample_texts]
+        if is_uroman and uroman_path:
+            sample_texts = [uromanize(text, uroman_path=uroman_path) for text in sample_texts]
+        full_generation_sample = tokenizer(sample_texts, padding=True, return_tensors="pt")
 
     # 11. Set up accelerate
     project_name = data_args.project_name
@@ -1006,13 +1035,13 @@ def main():
         gen_lr_scheduler = get_scheduler(
             training_args.lr_scheduler_type,
             optimizer=gen_optimizer,
-            num_warmup_steps=num_warmups_steps if num_warmups_steps > 0 else None,
+            num_warmup_steps=num_warmups_steps,
             num_training_steps=num_training_steps,
         )
         disc_lr_scheduler = get_scheduler(
             training_args.lr_scheduler_type,
             optimizer=disc_optimizer,
-            num_warmup_steps=num_warmups_steps if num_warmups_steps > 0 else None,
+            num_warmup_steps=num_warmups_steps,
             num_training_steps=num_training_steps,
         )
 
@@ -1094,10 +1123,6 @@ def main():
         # keep track of train losses
         train_losses = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
-        if training_args.do_step_schedule_per_epoch:
-            disc_lr_scheduler.step()
-            gen_lr_scheduler.step()
-
         for step, batch in enumerate(train_dataloader):
             # print(f"batch {step}, process{accelerator.process_index}, waveform {(batch['waveform'].shape)}, tokens {(batch['input_ids'].shape)}... ")
             with accelerator.accumulate(model, discriminator):
@@ -1108,7 +1133,7 @@ def main():
                         attention_mask=batch["attention_mask"],
                         labels=batch["labels"],
                         labels_attention_mask=batch["labels_attention_mask"],
-                        speaker_id=batch["speaker_id"],
+                        speaker_id=batch.get("speaker_id"),
                         return_dict=True,
                         monotonic_alignment_function=maximum_path,
                     )
@@ -1144,11 +1169,8 @@ def main():
                 if not training_args.do_step_schedule_per_epoch:
                     disc_lr_scheduler.step()
                 disc_optimizer.zero_grad()
-                # Preserve only discriminator-loss gradients across accumulation;
-                # the subsequent generator backward also traverses D.
-                discriminator_grad_snapshot = [parameter.grad for parameter in discriminator.parameters()]
                 for parameter in discriminator.parameters():
-                    parameter.grad = None
+                    parameter.requires_grad_(False)
 
                 # -----------------------
                 #  Train Generator
@@ -1182,10 +1204,9 @@ def main():
 
                 # backpropagate
                 accelerator.backward(total_generator_loss)
-                # Generator adversarial gradients flow through D to audio, but
-                # discriminator optimizer gradients belong only to loss_disc.
-                for parameter, saved_grad in zip(discriminator.parameters(), discriminator_grad_snapshot):
-                    parameter.grad = saved_grad
+                # Keep D fixed while gradients pass through it to generated audio.
+                for parameter in discriminator.parameters():
+                    parameter.requires_grad_(True)
                 if accelerator.sync_gradients:
                     accelerator.clip_grad_norm_(model.parameters(), training_args.max_grad_norm)
                 gen_optimizer.step()
@@ -1208,7 +1229,8 @@ def main():
                         loss_fake_disc,
                     ]
                 )
-                losses = accelerator.gather(losses.repeat(per_device_train_batch_size, 1)).mean(0)
+                actual_batch_size = batch["input_ids"].shape[0]
+                losses = accelerator.gather(losses.repeat(actual_batch_size, 1)).mean(0)
 
                 train_losses = [
                     l + losses[i].item() / training_args.gradient_accumulation_steps
@@ -1311,7 +1333,7 @@ def main():
                             attention_mask=batch["attention_mask"],
                             labels=batch["labels"],
                             labels_attention_mask=batch["labels_attention_mask"],
-                            speaker_id=batch["speaker_id"],
+                            speaker_id=batch.get("speaker_id"),
                             return_dict=True,
                             monotonic_alignment_function=maximum_path,
                         )
@@ -1347,7 +1369,7 @@ def main():
 
                     if accelerator.is_main_process:
                         with torch.no_grad():
-                            speaker_id = None if num_speakers < 2 else list(range(min(5, num_speakers)))
+                            speaker_id = None if num_speakers < 2 else [0] * len(sample_texts)
                             full_generation = model(**full_generation_sample.to(model.device), speaker_id=speaker_id)
 
                         generated_audio.append(generated_train_waveform.cpu())
@@ -1387,6 +1409,11 @@ def main():
                 accelerator.wait_for_everyone()
                 model.train()
 
+        if training_args.do_step_schedule_per_epoch and global_step < training_args.max_steps:
+            # ExponentialLR decays once after each completed training epoch.
+            disc_lr_scheduler.step()
+            gen_lr_scheduler.step()
+
     accelerator.wait_for_everyone()
     if accelerator.is_main_process:
         epoch = training_args.num_train_epochs if training_args.num_train_epochs else 1
@@ -1413,7 +1440,7 @@ def main():
                         attention_mask=batch["attention_mask"],
                         labels=batch["labels"],
                         labels_attention_mask=batch["labels_attention_mask"],
-                        speaker_id=batch["speaker_id"],
+                        speaker_id=batch.get("speaker_id"),
                         return_dict=True,
                         monotonic_alignment_function=maximum_path,
                     )
@@ -1447,7 +1474,7 @@ def main():
 
                 if accelerator.is_main_process:
                     with torch.no_grad():
-                        speaker_id = None if num_speakers < 2 else list(range(min(5, num_speakers)))
+                        speaker_id = None if num_speakers < 2 else [0] * len(sample_texts)
                         full_generation = model(**full_generation_sample.to(model.device), speaker_id=speaker_id)
 
                     generated_audio.append(generated_train_waveform.cpu())

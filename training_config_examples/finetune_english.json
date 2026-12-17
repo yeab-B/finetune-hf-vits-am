@@ -1,6 +1,7 @@
 {
     "project_name": "vits_english_dialect_welsh_female",
-    "push_to_hub": true,
+    "push_to_hub": false,
+    "report_to": "none",
     "hub_model_id": "vits_ljs_welsh_female_monospeaker",
     "overwrite_output_dir": true,
     "output_dir": "./tmp/vits_finetuned",
@@ -49,6 +50,6 @@
     "weight_duration": 1,
     "weight_mel": 35,
 
-    "fp16": true,
+    "fp16": false,
     "seed": 456
 }

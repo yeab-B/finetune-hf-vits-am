@@ -1,14 +1,18 @@
-# Target runtime: CPython 3.12. Kaggle/Colab should provide a CUDA-enabled PyTorch build.
+# Target runtime: CPython 3.13. Kaggle/Colab should provide a CUDA-enabled PyTorch build.
 # Keep torch supplied by the active runtime so pip does not replace its CUDA-specific wheel.
 torch>=2.5,<3
 transformers==4.46.3
 datasets==3.1.0
 accelerate==1.1.1
 huggingface_hub==0.26.2
-numpy==1.26.4
-scipy==1.14.1
+numpy==2.2.6
+scipy==1.15.2
 Cython==3.0.11
-matplotlib==3.9.2
+matplotlib==3.10.7
 tensorboard==2.18.0
 wandb==0.18.7
 soundfile==0.12.1
+librosa
+uroman
+setuptools
+

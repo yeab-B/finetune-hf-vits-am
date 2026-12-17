@@ -1,8 +1,8 @@
 {
     "project_name": "mms_gujarati_finetuning",
-    "push_to_hub": true,
+    "push_to_hub": false,
     "hub_model_id": "ylacombe/mms-tts-guj-train",
-    "report_to": ["wandb"],
+    "report_to": "none",
     "overwrite_output_dir": true,
     "output_dir": "./tmp/vits_finetuned_guj",
 
@@ -51,6 +51,6 @@
     "weight_duration": 1,
     "weight_mel": 35,
 
-    "fp16": true,
+    "fp16": false,
     "seed": 456
 }
