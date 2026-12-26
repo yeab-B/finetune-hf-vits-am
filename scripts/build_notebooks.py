@@ -91,6 +91,7 @@ SHARED = [
     ("md", "## 2. Install dependencies\nTorch from the runtime is kept. Training runs in subprocesses, so no kernel restart is needed."),
     ("code", '''
 os.environ.update(HF_HUB_DISABLE_TELEMETRY="1", CUDA_VISIBLE_DEVICES="0", TOKENIZERS_PARALLELISM="false",
+                  USE_TF="0", USE_FLAX="0",
                   PYTHONUNBUFFERED="1")
 py("-m", "pip", "install", "-q", "-r", "requirements.txt", "pytest")
 '''),
