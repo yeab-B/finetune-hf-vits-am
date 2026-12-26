@@ -52,7 +52,7 @@ def build_tiny_fixture(out_dir: Path, seed: int = 42) -> dict:
     vocab = {sym: idx for idx, sym in enumerate(TINY_VOCAB_SYMBOLS)}
     vocab_path = model_dir / "vocab.json"
     vocab_path.write_text(json.dumps(vocab, ensure_ascii=False, indent=2), encoding="utf-8")
-    tokenizer = VitsTokenizer(vocab_file=str(vocab_path), is_uroman=False)
+    tokenizer = VitsTokenizer(vocab_file=str(vocab_path), is_uroman=False, phonemize=False, pad_token="_")
     tokenizer.save_pretrained(str(model_dir))
 
     # 2. Feature extractor (16 kHz)
@@ -67,7 +67,7 @@ def build_tiny_fixture(out_dir: Path, seed: int = 42) -> dict:
 
     # 3. Tiny ~1M-parameter VitsModelForPreTraining
     config = VitsConfig(
-        vocab_size=len(TINY_VOCAB_SYMBOLS),
+        vocab_size=len(tokenizer),  # includes the added <unk> token
         hidden_size=64,
         num_hidden_layers=2,
         num_attention_heads=2,

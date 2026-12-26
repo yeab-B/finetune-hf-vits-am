@@ -1,0 +1,29 @@
+{
+  "csv": "/home/eliora/projects/vits_tts_project/amharic_dataset/CAC_DA_TTS_am.csv",
+  "transcripts": 12813,
+  "speakers": 198,
+  "status": {
+    "ok": 12813
+  },
+  "flags": {
+    "dc_offset": 9828,
+    "narrowband": 4690,
+    "clipping": 87,
+    "noisy": 2458,
+    "too_quiet": 2984,
+    "repeated_text": 159,
+    "speaking_rate_outlier": 130,
+    "duration": 13
+  },
+  "hours": 23.8,
+  "sample_rates": {
+    "16000": 12065,
+    "48000": 733,
+    "44100": 15
+  },
+  "duplicate_audio_groups": 0,
+  "speaking_rate_bounds_chars_per_second": [
+    3.05,
+    10.23
+  ]
+}

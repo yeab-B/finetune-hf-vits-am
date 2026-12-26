@@ -1,0 +1,23 @@
+{
+  "speaker": "spk111",
+  "seed": 42,
+  "clips_for_speaker": 523,
+  "usable": 510,
+  "excluded": 13,
+  "exclusion_reasons": {
+    "different_voice_similarity": 2,
+    "different_voice_pitch": 10,
+    "speaking_rate_outlier": 2
+  },
+  "split_clips": {
+    "train": 458,
+    "validation": 26,
+    "test": 26
+  },
+  "split_minutes": {
+    "train": 40.24,
+    "validation": 2.46,
+    "test": 2.21
+  },
+  "extended_text_sentences": 200
+}

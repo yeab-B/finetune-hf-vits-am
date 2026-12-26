@@ -2,12 +2,13 @@
 Fine-tuning Vits for TTS.
 """
 
+import json
 import logging
 import math
 import os
-import shutil
 import sys
 import tempfile
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union
 
@@ -28,12 +29,12 @@ from transformers import (
     TrainingArguments,
     VitsModel
 )
+from utils import training_utils as tu
 from transformers.feature_extraction_utils import BatchFeature
 from transformers.optimization import get_scheduler
 from transformers.trainer_pt_utils import LengthGroupedSampler
 from transformers.trainer_utils import get_last_checkpoint, is_main_process
-from transformers.utils import send_example_telemetry
-from utils import plot_alignment_to_numpy, plot_spectrogram_to_numpy, VitsDiscriminator, VitsModelForPreTraining, VitsFeatureExtractor, slice_segments, VitsConfig, uromanize
+from utils import VitsDiscriminator, VitsModelForPreTraining, VitsFeatureExtractor, slice_segments, VitsConfig, uromanize
 from utils.data_validation import has_non_blank_tokens, validate_empty_token_fraction, validate_min_duration
 
 
@@ -144,6 +145,19 @@ class VITSTrainingArguments(TrainingArguments):
     weight_gen: float = field(default=1.0, metadata={"help": "Generator loss weight"})
 
     weight_fmaps: float = field(default=1.0, metadata={"help": "Feature map loss weight"})
+
+    freeze_modules: Optional[str] = field(
+        default=None,
+        metadata={"help": "Comma-separated generator modules to keep frozen: text_encoder, flow, decoder, duration_predictor, posterior_encoder."},
+    )
+
+    export_every_n_epochs: int = field(
+        default=1, metadata={"help": "Export a generator-only checkpoint every N epochs (also the last epoch)."}
+    )
+
+    early_stopping_patience: int = field(
+        default=0, metadata={"help": "Stop after this many epochs without a lower validation loss. 0 disables."}
+    )
 
 
 @dataclass
@@ -433,91 +447,6 @@ def kl_loss(prior_latents, posterior_log_variance, prior_means, prior_log_varian
     return loss
 
 
-# LOGGING AND EVALUATION METHODS
-
-
-def log_on_trackers(
-    trackers,
-    generated_audio,
-    generated_attn,
-    generated_spec,
-    target_spec,
-    full_generation_waveform,
-    epoch,
-    sampling_rate,
-):
-    max_num_samples = min(len(generated_audio), 50)
-    generated_audio = generated_audio[:max_num_samples]
-    generated_attn = generated_attn[:max_num_samples]
-    generated_spec = generated_spec[:max_num_samples]
-    target_spec = target_spec[:max_num_samples]
-
-    for tracker in trackers:
-        if tracker.name == "tensorboard":
-            for cpt, audio in enumerate(generated_audio):
-                tracker.writer.add_audio(f"train_step_audio_{cpt}", audio[None, :], epoch, sample_rate=sampling_rate)
-
-            for cpt, audio in enumerate(full_generation_waveform):
-                tracker.writer.add_audio(
-                    f"full_generation_sample{cpt}", audio[None, :], epoch, sample_rate=sampling_rate
-                )
-
-            tracker.writer.add_images("alignements", np.stack(generated_attn), dataformats="NHWC")
-            tracker.writer.add_images("spectrogram", np.stack(generated_spec), dataformats="NHWC")
-            tracker.writer.add_images("target spectrogram", np.stack(target_spec), dataformats="NHWC")
-        elif tracker.name == "wandb":
-            # wandb can only loads 100 audios per step
-            tracker.log(
-                {
-                    "alignments": [wandb.Image(attn, caption=f"Audio epoch {epoch}") for attn in generated_attn],
-                    "spectrogram": [wandb.Image(spec, caption=f"Audio epoch {epoch}") for spec in generated_spec],
-                    "target spectrogram": [wandb.Image(spec, caption=f"Audio epoch {epoch}") for spec in target_spec],
-                    "train generated audio": [
-                        wandb.Audio(
-                            audio[0],
-                            caption=f"Audio during train step epoch {epoch}",
-                            sample_rate=sampling_rate,
-                        )
-                        for audio in generated_audio
-                    ],
-                    "full generations samples": [
-                        wandb.Audio(w, caption=f"Full generation sample {epoch}", sample_rate=sampling_rate)
-                        for w in full_generation_waveform
-                    ],
-                }
-            )
-        else:
-            logger.warning("audio logging not implemented for %s", tracker.name)
-
-
-def compute_val_metrics_and_losses(
-    val_losses,
-    accelerator,
-    model_outputs,
-    mel_scaled_generation,
-    mel_scaled_target,
-):
-    loss_mel = torch.nn.functional.l1_loss(mel_scaled_target, mel_scaled_generation)
-    loss_kl = kl_loss(
-        model_outputs.prior_latents,
-        model_outputs.posterior_log_variances,
-        model_outputs.prior_means,
-        model_outputs.prior_log_variances,
-        model_outputs.labels_padding_mask,
-    )
-
-    losses_mel_kl = loss_mel + loss_kl
-
-    losses = torch.stack([loss_mel, loss_kl, losses_mel_kl])
-    actual_batch_size = model_outputs.prior_latents.shape[0]
-    losses = accelerator.gather(losses.repeat(actual_batch_size, 1)).mean(0)
-
-    for key, loss in zip(["val_loss_mel", "val_loss_kl", "val_loss_mel_kl"], losses):
-        val_losses[key] = val_losses.get(key, 0) + loss.item()
-
-    return val_losses
-
-
 def main():
     # 1. Parse input arguments
     # See all possible arguments in src/transformers/training_args.py
@@ -539,10 +468,6 @@ def main():
         raise ValueError("--val_split_ratio must be between 0 and 1.")
     if data_args.full_generation_sample_texts is not None and len(data_args.full_generation_sample_texts) != 3:
         raise ValueError("--full_generation_sample_texts must contain exactly three validation utterances.")
-
-    # Sending telemetry. Tracking the example usage helps us better allocate resources to maintain them. The
-    # information sent is the one passed as arguments along with your Python/PyTorch versions.
-    send_example_telemetry("run_vits_finetuning", model_args, data_args)
 
     # 2. Setup logging
     logging.basicConfig(
@@ -572,18 +497,19 @@ def main():
     logger.info("Training/evaluation parameters %s", training_args)
 
     # 3. Detecting last checkpoint and eventually continue from last checkpoint
-    last_checkpoint = None
-    if os.path.isdir(training_args.output_dir) and training_args.do_train and not training_args.overwrite_output_dir:
+    if training_args.resume_from_checkpoint:
+        training_args.resume_from_checkpoint = tu.resolve_resume_path(
+            training_args.resume_from_checkpoint, training_args.output_dir
+        )
+    elif os.path.isdir(training_args.output_dir) and not training_args.overwrite_output_dir:
         last_checkpoint = get_last_checkpoint(training_args.output_dir)
-        if last_checkpoint is None and len(os.listdir(training_args.output_dir)) > 0:
+        if last_checkpoint is not None:
+            logger.info(f"Checkpoint detected, resuming training at {last_checkpoint}.")
+            training_args.resume_from_checkpoint = last_checkpoint
+        elif os.path.exists(os.path.join(training_args.output_dir, "model.safetensors")):
             raise ValueError(
-                f"Output directory ({training_args.output_dir}) already exists and is not empty. "
-                "Use --overwrite_output_dir to overcome."
-            )
-        elif last_checkpoint is not None and training_args.resume_from_checkpoint is None:
-            logger.info(
-                f"Checkpoint detected, resuming training at {last_checkpoint}. To avoid this behavior, change "
-                "the `--output_dir` or add `--overwrite_output_dir` to train from scratch."
+                f"Output directory ({training_args.output_dir}) already holds a model but no checkpoint. "
+                "Choose another --output_dir or pass --overwrite_output_dir."
             )
 
     # Set seed before initializing model.
@@ -803,7 +729,7 @@ def main():
             desc="preprocess train dataset",
         )
 
-    dropped_empty = sum(dataset["empty_tokens"].count(1) for dataset in vectorized_datasets.values())
+    dropped_empty = sum(list(dataset["empty_tokens"]).count(1) for dataset in vectorized_datasets.values())
     total_rows = sum(len(dataset) for dataset in vectorized_datasets.values())
     if dropped_empty:
         logger.warning("Dropping %d rows with zero non-blank tokens", dropped_empty)
@@ -832,8 +758,9 @@ def main():
     # 8. Load pretrained model,
     # Distributed training:
     # The .from_pretrained methods guarantee that only one local process can concurrently
-    model = VitsModelForPreTraining.from_pretrained(
+    model, loading_info = VitsModelForPreTraining.from_pretrained(
         model_args.model_name_or_path,
+        output_loading_info=True,
         config=config,
         cache_dir=model_args.cache_dir,
         revision=model_args.model_revision,
@@ -841,7 +768,15 @@ def main():
         trust_remote_code=model_args.trust_remote_code,
     )
 
-    
+    problems = list(loading_info["missing_keys"]) + list(loading_info["mismatched_keys"])
+    if problems:
+        raise ValueError(
+            f"{len(problems)} weights were not restored from {model_args.model_name_or_path} and would be random, "
+            f"e.g. {problems[:5]}. Start from a converted checkpoint that includes the discriminator "
+            "(see convert_original_discriminator_checkpoint.py)."
+        )
+    logger.info("All generator and discriminator weights were restored from the checkpoint.")
+
     with training_args.main_process_first(desc="apply_weight_norm"):
         # apply weight norms
         model.decoder.apply_weight_norm()
@@ -893,7 +828,6 @@ def main():
             sample_texts = [normalize_amharic(text, data_args.amharic_canonicalize_homophones) for text in sample_texts]
         if is_uroman and uroman_path:
             sample_texts = [uromanize(text, uroman_path=uroman_path) for text in sample_texts]
-        full_generation_sample = tokenizer(sample_texts, padding=True, return_tensors="pt")
 
     # 11. Set up accelerate
     project_name = data_args.project_name
@@ -903,7 +837,8 @@ def main():
     # inspired from https://github.com/huggingface/diffusers/blob/main/examples/text_to_image/train_text_to_image.py
     # and https://github.com/huggingface/community-events/blob/main/huggan/pytorch/cyclegan/train.py
 
-    logging_dir = os.path.join(training_args.output_dir, training_args.logging_dir)
+    # TrainingArguments already places its default logging_dir inside output_dir.
+    logging_dir = training_args.logging_dir or os.path.join(training_args.output_dir, "runs")
     accelerator_project_config = ProjectConfiguration(project_dir=training_args.output_dir, logging_dir=logging_dir)
 
     mixed_precision = "fp16" if training_args.fp16 else ("bf16" if training_args.bf16 else "no")
@@ -998,10 +933,23 @@ def main():
             disc.apply_weight_norm()
     del model.discriminator
 
+    frozen_modules = [name.strip() for name in (training_args.freeze_modules or "").split(",") if name.strip()]
+    allowed = {"text_encoder", "flow", "decoder", "duration_predictor", "posterior_encoder"}
+    if set(frozen_modules) - allowed:
+        raise ValueError(f"--freeze_modules accepts only {sorted(allowed)}, got {frozen_modules}")
+    for name in frozen_modules:
+        getattr(model, name).requires_grad_(False)
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    logger.info(
+        f"Frozen modules: {frozen_modules or 'none'}; trainable generator parameters: "
+        f"{sum(p.numel() for p in trainable):,} of {sum(p.numel() for p in model.parameters()):,}"
+    )
+
     # init gen_optimizer, gen_lr_scheduler, disc_optimizer, dics_lr_scheduler
     gen_optimizer = torch.optim.AdamW(
-        model.parameters(),
+        trainable,
         training_args.learning_rate,
+        weight_decay=training_args.weight_decay,
         betas=[training_args.adam_beta1, training_args.adam_beta2],
         eps=training_args.adam_epsilon,
     )
@@ -1009,6 +957,7 @@ def main():
     disc_optimizer = torch.optim.AdamW(
         discriminator.parameters(),
         training_args.learning_rate,
+        weight_decay=training_args.weight_decay,
         betas=[training_args.adam_beta1, training_args.adam_beta2],
         eps=training_args.adam_epsilon,
     )
@@ -1082,34 +1031,61 @@ def main():
     logger.info(f"  Total optimization steps = {training_args.max_steps}")
     global_step = 0
     first_epoch = 0
+    history_path = os.path.join(training_args.output_dir, "history.jsonl")
+    history = []
 
     # Potentially load in the weights and states from a previous save
+    skip_batches = 0
     if training_args.resume_from_checkpoint:
-        if training_args.resume_from_checkpoint != "latest":
-            path = os.path.basename(training_args.resume_from_checkpoint)
-        else:
-            # Get the most recent checkpoint
-            dirs = os.listdir(training_args.output_dir)
-            dirs = [d for d in dirs if d.startswith("checkpoint")]
-            dirs = sorted(dirs, key=lambda x: int(x.split("-")[1]))
-            path = dirs[-1] if len(dirs) > 0 else None
+        path = training_args.resume_from_checkpoint
+        accelerator.print(f"Resuming from checkpoint {path}")
+        accelerator.load_state(path)
+        global_step = int(os.path.basename(path.rstrip("/")).split("-")[1])
+        first_epoch = global_step // num_update_steps_per_epoch
+        skip_batches = (global_step % num_update_steps_per_epoch) * training_args.gradient_accumulation_steps
+        history = [r for r in tu.read_history(history_path) if r["global_step"] <= global_step]
+    initial_global_step = global_step
 
-        if path is None:
-            accelerator.print(
-                f"Checkpoint '{training_args.resume_from_checkpoint}' does not exist. Starting a new training run."
-            )
-            training_args.resume_from_checkpoint = None
-            initial_global_step = 0
-        else:
-            accelerator.print(f"Resuming from checkpoint {path}")
-            accelerator.load_state(os.path.join(training_args.output_dir, path))
-            global_step = int(path.split("-")[1])
+    loss_weights = {
+        "mel": training_args.weight_mel,
+        "kl": training_args.weight_kl,
+        "duration": training_args.weight_duration,
+    }
+    speaker_id = None if num_speakers < 2 else 0
 
-            initial_global_step = global_step
-            first_epoch = global_step // num_update_steps_per_epoch
+    def set_training_mode():
+        model.train()
+        discriminator.train()
+        # Frozen modules must also behave as in inference (no dropout).
+        for name in frozen_modules:
+            getattr(accelerator.unwrap_model(model), name).eval()
 
-    else:
-        initial_global_step = 0
+    def state_record():
+        return {"global_step": global_step}
+
+    def validate(epoch):
+        """Deterministic validation losses plus the fixed sample sentences."""
+        unwrapped = accelerator.unwrap_model(model)
+        losses = tu.validation_losses(
+            unwrapped, eval_dataloader, feature_extractor, maximum_path, training_args.seed, loss_weights
+        )
+        waveforms = tu.synthesize(unwrapped, tokenizer, sample_texts, training_args.seed, speaker_id)
+        tu.write_wavs(
+            os.path.join(training_args.output_dir, "samples", f"epoch-{epoch}"), waveforms, sampling_rate
+        )
+        for tracker in accelerator.trackers:
+            if tracker.name == "tensorboard":
+                for index, audio in enumerate(waveforms):
+                    tracker.writer.add_audio(f"sample_{index}", audio[None, :], epoch, sample_rate=sampling_rate)
+            elif tracker.name == "wandb":
+                tracker.log({"samples": [wandb.Audio(a, sample_rate=sampling_rate) for a in waveforms]})
+        return losses
+
+    # Epoch 0 is the unmodified pretrained checkpoint: the reference for every later epoch.
+    if training_args.do_eval and global_step == 0 and accelerator.is_main_process:
+        history = [{"epoch": 0, "global_step": 0, **validate(0)}]
+        tu.write_history(history_path, history)
+        logger.info(f"Before training: {history[0]}")
 
     progress_bar = tqdm(
         range(0, training_args.max_steps),
@@ -1122,9 +1098,19 @@ def main():
     for epoch in range(first_epoch, training_args.num_train_epochs):
         # keep track of train losses
         train_losses = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        epoch_losses = [0.0] * 9
+        grad_norms = {"generator": [], "discriminator": []}
+        epoch_updates = 0
+        epoch_start = time.time()
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+        set_training_mode()
 
-        for step, batch in enumerate(train_dataloader):
-            # print(f"batch {step}, process{accelerator.process_index}, waveform {(batch['waveform'].shape)}, tokens {(batch['input_ids'].shape)}... ")
+        loader = train_dataloader
+        if skip_batches and epoch == first_epoch:
+            loader = accelerator.skip_first_batches(train_dataloader, skip_batches)
+
+        for step, batch in enumerate(loader):
             with accelerator.accumulate(model, discriminator):
                 # forward through model
                 with accelerator.autocast():
@@ -1161,10 +1147,14 @@ def main():
                     discriminator_target, discriminator_candidate
                 )
 
+                if not torch.isfinite(loss_disc):
+                    raise FloatingPointError(f"Discriminator loss is {loss_disc.item()} at step {global_step}.")
+
                 # backpropagate
                 accelerator.backward(loss_disc * training_args.weight_disc)
                 if accelerator.sync_gradients:
-                    accelerator.clip_grad_norm_(discriminator.parameters(), training_args.max_grad_norm)
+                    norm = accelerator.clip_grad_norm_(discriminator.parameters(), training_args.max_grad_norm)
+                    grad_norms["discriminator"].append(float(norm))
                 disc_optimizer.step()
                 if not training_args.do_step_schedule_per_epoch:
                     disc_lr_scheduler.step()
@@ -1202,13 +1192,20 @@ def main():
                     + loss_gen * training_args.weight_gen
                 )
 
+                if not torch.isfinite(total_generator_loss):
+                    raise FloatingPointError(
+                        f"Generator loss is not finite at step {global_step}: mel={loss_mel.item()}, "
+                        f"kl={loss_kl.item()}, duration={loss_duration.item()}. Try fp16=false or a lower learning rate."
+                    )
+
                 # backpropagate
                 accelerator.backward(total_generator_loss)
                 # Keep D fixed while gradients pass through it to generated audio.
                 for parameter in discriminator.parameters():
                     parameter.requires_grad_(True)
                 if accelerator.sync_gradients:
-                    accelerator.clip_grad_norm_(model.parameters(), training_args.max_grad_norm)
+                    norm = accelerator.clip_grad_norm_(trainable, training_args.max_grad_norm)
+                    grad_norms["generator"].append(float(norm))
                 gen_optimizer.step()
                 if not training_args.do_step_schedule_per_epoch:
                     gen_lr_scheduler.step()
@@ -1267,33 +1264,14 @@ def main():
                     },
                     step=global_step,
                 )
+                epoch_losses = [a + b for a, b in zip(epoch_losses, train_losses)]
+                epoch_updates += 1
                 train_losses = [0.0 for _ in train_losses]
 
-                if global_step % training_args.save_steps == 0:
-                    if accelerator.is_main_process:
-                        # _before_ saving state, check if this save would set us over the `save_total_limit`
-                        if training_args.save_total_limit is not None:
-                            checkpoints = os.listdir(training_args.output_dir)
-                            checkpoints = [d for d in checkpoints if d.startswith("checkpoint")]
-                            checkpoints = sorted(checkpoints, key=lambda x: int(x.split("-")[1]))
-
-                            # before we save the new checkpoint, we need to have at _most_ `save_total_limit - 1` checkpoints
-                            if len(checkpoints) >= training_args.save_total_limit:
-                                num_to_remove = len(checkpoints) - training_args.save_total_limit + 1
-                                removing_checkpoints = checkpoints[0:num_to_remove]
-
-                                logger.info(
-                                    f"{len(checkpoints)} checkpoints already exist, removing {len(removing_checkpoints)} checkpoints"
-                                )
-                                logger.info(f"removing checkpoints: {', '.join(removing_checkpoints)}")
-
-                                for removing_checkpoint in removing_checkpoints:
-                                    removing_checkpoint = os.path.join(training_args.output_dir, removing_checkpoint)
-                                    shutil.rmtree(removing_checkpoint)
-
-                        save_path = os.path.join(training_args.output_dir, f"checkpoint-{global_step}")
-                        accelerator.save_state(save_path)
-                        logger.info(f"Saved state to {save_path}")
+                if global_step % training_args.save_steps == 0 and accelerator.is_main_process:
+                    tu.save_training_state(
+                        accelerator, training_args.output_dir, global_step, training_args.save_total_limit, state_record()
+                    )
 
             logs = {
                 "step_loss": total_generator_loss.detach().item(),
@@ -1312,206 +1290,63 @@ def main():
             if global_step >= training_args.max_steps:
                 break
 
-            eval_steps = training_args.eval_steps if training_args.eval_steps else 1
-            do_eval = training_args.do_eval and (global_step % eval_steps == 0) and accelerator.sync_gradients
-
-            if do_eval:
-                logger.info("Running validation... ")
-                model.eval()
-                generated_audio = []
-                generated_attn = []
-                generated_spec = []
-                target_spec = []
-                val_losses = {}
-                for step, batch in enumerate(eval_dataloader):
-                    print(
-                        f"VALIDATION - batch {step}, process{accelerator.process_index}, waveform {(batch['waveform'].shape)}, tokens {(batch['input_ids'].shape)}... "
-                    )
-                    with torch.no_grad():
-                        model_outputs_train = model(
-                            input_ids=batch["input_ids"],
-                            attention_mask=batch["attention_mask"],
-                            labels=batch["labels"],
-                            labels_attention_mask=batch["labels_attention_mask"],
-                            speaker_id=batch.get("speaker_id"),
-                            return_dict=True,
-                            monotonic_alignment_function=maximum_path,
-                        )
-
-                        mel_scaled_labels = batch["mel_scaled_input_features"]
-                        mel_scaled_target = slice_segments(
-                            mel_scaled_labels, model_outputs_train.ids_slice, model_segment_size
-                        )
-                        mel_scaled_generation = feature_extractor._torch_extract_fbank_features(
-                            model_outputs_train.waveform.squeeze(1)
-                        )[1]
-
-                        val_losses = compute_val_metrics_and_losses(
-                            val_losses,
-                            accelerator,
-                            model_outputs_train,
-                            mel_scaled_generation,
-                            mel_scaled_target,
-                        )
-
-                    print(f"VALIDATION - batch {step}, process{accelerator.process_index}, PADDING AND GATHER... ")
-                    specs = feature_extractor._torch_extract_fbank_features(model_outputs_train.waveform.squeeze(1))[0]
-                    padded_attn, specs, target_specs = accelerator.pad_across_processes(
-                        [model_outputs_train.attn.squeeze(1), specs, batch["labels"]], dim=1
-                    )
-                    padded_attn, specs, target_specs = accelerator.pad_across_processes(
-                        [padded_attn, specs, target_specs], dim=2
-                    )
-
-                    generated_train_waveform, padded_attn, specs, target_specs = accelerator.gather_for_metrics(
-                        [model_outputs_train.waveform, padded_attn, specs, target_specs]
-                    )
-
-                    if accelerator.is_main_process:
-                        with torch.no_grad():
-                            speaker_id = None if num_speakers < 2 else [0] * len(sample_texts)
-                            full_generation = model(**full_generation_sample.to(model.device), speaker_id=speaker_id)
-
-                        generated_audio.append(generated_train_waveform.cpu())
-                        generated_attn.append(padded_attn.cpu())
-                        generated_spec.append(specs.cpu())
-                        target_spec.append(target_specs.cpu())
-
-                logger.info("Validation inference done, now evaluating... ")
-                if accelerator.is_main_process:
-                    generated_audio = [audio.numpy() for audio_batch in generated_audio for audio in audio_batch]
-                    generated_attn = [
-                        plot_alignment_to_numpy(attn.numpy()) for attn_batch in generated_attn for attn in attn_batch
-                    ]
-                    generated_spec = [
-                        plot_spectrogram_to_numpy(attn.numpy()) for attn_batch in generated_spec for attn in attn_batch
-                    ]
-                    target_spec = [
-                        plot_spectrogram_to_numpy(attn.numpy()) for attn_batch in target_spec for attn in attn_batch
-                    ]
-                    full_generation_waveform = full_generation.waveform.cpu().numpy()
-
-                    accelerator.log(val_losses, step=global_step)
-
-                    log_on_trackers(
-                        accelerator.trackers,
-                        generated_audio,
-                        generated_attn,
-                        generated_spec,
-                        target_spec,
-                        full_generation_waveform,
-                        epoch,
-                        sampling_rate,
-                    )
-
-                    logger.info("Validation finished... ")
-
-                accelerator.wait_for_everyone()
-                model.train()
-
         if training_args.do_step_schedule_per_epoch and global_step < training_args.max_steps:
             # ExponentialLR decays once after each completed training epoch.
             disc_lr_scheduler.step()
             gen_lr_scheduler.step()
 
+        accelerator.wait_for_everyone()
+        stop = False
+        if accelerator.is_main_process:
+            names = ["total", "duration", "mel", "kl", "fmaps", "gen", "disc", "disc_real", "disc_fake"]
+            record = {"epoch": epoch + 1, "global_step": global_step}
+            record.update({f"train_loss_{n}": v / max(epoch_updates, 1) for n, v in zip(names, epoch_losses)})
+            record.update({f"grad_norm_{k}": float(np.mean(v)) for k, v in grad_norms.items() if v})
+            record["learning_rate"] = gen_optimizer.param_groups[0]["lr"]
+            record["seconds"] = round(time.time() - epoch_start, 1)
+            if torch.cuda.is_available():
+                record["gpu_peak_memory_gb"] = round(torch.cuda.max_memory_allocated() / 1024**3, 2)
+
+            best_so_far = min((r["val_loss_total"] for r in history if "val_loss_total" in r and r["epoch"] > 0),
+                              default=float("inf"))
+            if training_args.do_eval:
+                record.update(validate(epoch + 1))
+                accelerator.log({k: v for k, v in record.items() if k.startswith("val_")}, step=global_step)
+            history.append(record)
+            tu.write_history(history_path, history)
+            logger.info(f"Epoch {epoch + 1}: {record}")
+
+            last = epoch + 1 == training_args.num_train_epochs or global_step >= training_args.max_steps
+            unwrapped = accelerator.unwrap_model(model)
+            exports = os.path.join(training_args.output_dir, "exports")
+            if last or (epoch + 1) % training_args.export_every_n_epochs == 0:
+                tu.export_inference_model(unwrapped, tokenizer, feature_extractor,
+                                          os.path.join(exports, f"epoch-{epoch + 1}"))
+            if training_args.do_eval and record["val_loss_total"] < best_so_far:
+                tu.export_inference_model(unwrapped, tokenizer, feature_extractor,
+                                          os.path.join(exports, "best_val_loss"))
+                with open(os.path.join(exports, "best_val_loss", "selection.json"), "w") as handle:
+                    json.dump({"epoch": epoch + 1, "val_loss_total": record["val_loss_total"]}, handle)
+
+            if training_args.do_eval and training_args.early_stopping_patience:
+                epochs = [r for r in history if r["epoch"] > 0]
+                best_epoch = min(epochs, key=lambda r: r["val_loss_total"])["epoch"]
+                stop = epoch + 1 - best_epoch >= training_args.early_stopping_patience
+
+        # The resumable state is written at the end of every epoch.
+        if accelerator.is_main_process:
+            tu.save_training_state(
+                accelerator, training_args.output_dir, global_step, training_args.save_total_limit, state_record()
+            )
+        accelerator.wait_for_everyone()
+        if stop:
+            logger.info("Early stopping: validation loss stopped improving.")
+            break
+        if global_step >= training_args.max_steps:
+            break
+
     accelerator.wait_for_everyone()
     if accelerator.is_main_process:
-        epoch = training_args.num_train_epochs if training_args.num_train_epochs else 1
-        eval_steps = training_args.eval_steps if training_args.eval_steps else 1
-
-        # Run a final round of inference.
-        do_eval = training_args.do_eval
-
-        if do_eval:
-            logger.info("Running final validation... ")
-            model.eval()
-            generated_audio = []
-            generated_attn = []
-            generated_spec = []
-            target_spec = []
-            val_losses = {}
-            for step, batch in enumerate(eval_dataloader):
-                print(
-                    f"VALIDATION - batch {step}, process{accelerator.process_index}, waveform {(batch['waveform'].shape)}, tokens {(batch['input_ids'].shape)}... "
-                )
-                with torch.no_grad():
-                    model_outputs_train = model(
-                        input_ids=batch["input_ids"],
-                        attention_mask=batch["attention_mask"],
-                        labels=batch["labels"],
-                        labels_attention_mask=batch["labels_attention_mask"],
-                        speaker_id=batch.get("speaker_id"),
-                        return_dict=True,
-                        monotonic_alignment_function=maximum_path,
-                    )
-
-                    mel_scaled_labels = batch["mel_scaled_input_features"]
-                    mel_scaled_target = slice_segments(
-                        mel_scaled_labels, model_outputs_train.ids_slice, model_segment_size
-                    )
-                    mel_scaled_generation = feature_extractor._torch_extract_fbank_features(
-                        model_outputs_train.waveform.squeeze(1)
-                    )[1]
-
-                    val_losses = compute_val_metrics_and_losses(
-                        val_losses,
-                        accelerator,
-                        model_outputs_train,
-                        mel_scaled_generation,
-                        mel_scaled_target,
-                    )
-                specs = feature_extractor._torch_extract_fbank_features(model_outputs_train.waveform.squeeze(1))[0]
-                padded_attn, specs, target_specs = accelerator.pad_across_processes(
-                    [model_outputs_train.attn.squeeze(1), specs, batch["labels"]], dim=1
-                )
-                padded_attn, specs, target_specs = accelerator.pad_across_processes(
-                    [padded_attn, specs, target_specs], dim=2
-                )
-
-                generated_train_waveform, padded_attn, specs, target_specs = accelerator.gather_for_metrics(
-                    [model_outputs_train.waveform, padded_attn, specs, target_specs]
-                )
-
-                if accelerator.is_main_process:
-                    with torch.no_grad():
-                        speaker_id = None if num_speakers < 2 else [0] * len(sample_texts)
-                        full_generation = model(**full_generation_sample.to(model.device), speaker_id=speaker_id)
-
-                    generated_audio.append(generated_train_waveform.cpu())
-                    generated_attn.append(padded_attn.cpu())
-                    generated_spec.append(specs.cpu())
-                    target_spec.append(target_specs.cpu())
-
-            logger.info("Validation inference done, now evaluating... ")
-            if accelerator.is_main_process:
-                generated_audio = [audio.numpy() for audio_batch in generated_audio for audio in audio_batch]
-                generated_attn = [
-                    plot_alignment_to_numpy(attn.numpy()) for attn_batch in generated_attn for attn in attn_batch
-                ]
-                generated_spec = [
-                    plot_spectrogram_to_numpy(attn.numpy()) for attn_batch in generated_spec for attn in attn_batch
-                ]
-                target_spec = [
-                    plot_spectrogram_to_numpy(attn.numpy()) for attn_batch in target_spec for attn in attn_batch
-                ]
-                full_generation_waveform = full_generation.waveform.cpu().numpy()
-
-                log_on_trackers(
-                    accelerator.trackers,
-                    generated_audio,
-                    generated_attn,
-                    generated_spec,
-                    target_spec,
-                    full_generation_waveform,
-                    epoch,
-                    sampling_rate,
-                )
-
-                accelerator.log(val_losses, step=global_step)
-                logger.info("Validation finished... ")
-
-            accelerator.wait_for_everyone()
-
         # unwrap, save and push final model
         model = accelerator.unwrap_model(model)
         discriminator = accelerator.unwrap_model(discriminator)

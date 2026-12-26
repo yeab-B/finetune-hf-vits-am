@@ -50,13 +50,30 @@ def test_two_step_cpu_smoke(tmp_path):
     subprocess.run([sys.executable, str(root / "tests" / "make_tiny_fixture.py"), "--out_dir", str(fixture_dir)], check=True)
     config_path = fixture_dir / "smoke_config.json"
     config = json.loads(config_path.read_text())
-    config["output_dir"] = str(tmp_path / "run")
-    config["do_eval"] = False
-    config_path.write_text(json.dumps(config))
+    config.update(output_dir=str(tmp_path / "run"), do_eval=True, overwrite_output_dir=False,
+                  max_steps=-1, num_train_epochs=1, save_total_limit=2, freeze_modules="text_encoder")
     cache_dir = tmp_path / "hf-cache"
     env = dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", HF_HOME=str(cache_dir),
-               HF_DATASETS_CACHE=str(cache_dir / "datasets"), TRANSFORMERS_CACHE=str(cache_dir / "transformers"),
-               MPLCONFIGDIR=str(tmp_path / "mpl"))
-    subprocess.run([sys.executable, str(root / "run_vits_finetuning.py"), str(config_path)],
-                   cwd=root, env=env, check=True, timeout=600)
-    assert (tmp_path / "run" / "config.json").exists()
+               HF_DATASETS_CACHE=str(cache_dir / "datasets"), MPLCONFIGDIR=str(tmp_path / "mpl"))
+
+    def train(epochs):
+        config["num_train_epochs"] = epochs
+        config_path.write_text(json.dumps(config))
+        subprocess.run([sys.executable, str(root / "run_vits_finetuning.py"), str(config_path)],
+                       cwd=root, env=env, check=True, timeout=900)
+        return [json.loads(line) for line in (tmp_path / "run" / "history.jsonl").read_text().splitlines()]
+
+    first = train(1)
+    assert [r["epoch"] for r in first] == [0, 1]
+    resumed = train(2)  # same output_dir: must continue, not restart
+    assert [r["epoch"] for r in resumed] == [0, 1, 2]
+    assert resumed[2]["global_step"] == 2 * resumed[1]["global_step"]
+    assert resumed[:2] == first
+
+    from transformers import VitsModel
+
+    exported = tmp_path / "run" / "exports"
+    assert (exported / "best_val_loss" / "model.safetensors").exists()
+    _, info = VitsModel.from_pretrained(exported / "epoch-2", output_loading_info=True)
+    assert not info["missing_keys"]
+    assert (tmp_path / "run" / "samples" / "epoch-2" / "sample_0.wav").exists()

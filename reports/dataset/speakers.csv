@@ -1,0 +1,199 @@
+speaker,clips,readable,minutes,median_snr_db,median_dc_offset,median_rolloff_hz,unflagged,source,flags
+spk111,523,523,52.7,55.0,-0.0,6899,503,common_voice,narrowband=18 speaking_rate_outlier=2
+spk112,248,248,23.4,49.3,-0.0,742,3,common_voice,narrowband=243 too_quiet=14 speaking_rate_outlier=1
+spk104,120,120,12.3,33.4,-0.125,2716,0,other,dc_offset=120 narrowband=112
+spk105,120,120,9.1,25.5,-0.124,4446,0,other,dc_offset=120 narrowband=12 clipping=1
+spk106,120,120,10.8,25.8,-0.125,2645,0,other,dc_offset=120 narrowband=105
+spk107,120,120,10.6,25.6,-0.125,3179,0,other,dc_offset=120 narrowband=44
+spk108,120,120,9.0,22.0,-0.125,3096,0,other,dc_offset=120 repeated_text=93 narrowband=52 noisy=16 speaking_rate_outlier=1 clipping=1
+spk109,120,120,11.4,20.5,-0.125,2900,0,other,dc_offset=120 narrowband=66 repeated_text=64 noisy=49 speaking_rate_outlier=2 clipping=1 too_quiet=1
+spk100,120,120,11.3,33.4,-0.124,2678,0,other,dc_offset=120 narrowband=94 speaking_rate_outlier=3
+spk101,120,120,8.4,30.7,-0.125,2481,0,other,dc_offset=120 narrowband=101 speaking_rate_outlier=11 clipping=10
+spk102,120,120,10.9,28.0,-0.125,2608,0,other,dc_offset=120 narrowband=87
+spk103,120,120,9.5,31.7,-0.125,1655,0,other,dc_offset=120 narrowband=120 clipping=12
+spk97,119,119,11.9,26.7,-0.125,4191,0,other,dc_offset=119 narrowband=10
+spk99,109,109,10.9,27.2,-0.125,3578,0,other,dc_offset=109 narrowband=21 speaking_rate_outlier=3
+spk11,100,100,13.5,35.0,-0.021,3307,0,other,dc_offset=100 too_quiet=10 narrowband=4
+spk1,100,100,14.1,20.2,-0.005,3803,0,other,too_quiet=100 noisy=45 narrowband=4 duration=2 speaking_rate_outlier=1
+spk2,100,100,11.3,21.8,-0.005,4608,0,other,too_quiet=100 noisy=12 narrowband=11
+spk12,100,100,11.4,21.6,-0.005,2646,0,other,too_quiet=98 narrowband=68 noisy=26
+spk13,100,100,12.2,26.1,-0.021,5156,0,other,dc_offset=100 too_quiet=52 noisy=38 narrowband=1
+spk14,100,100,11.1,26.6,-0.021,1799,0,other,dc_offset=99 narrowband=97 speaking_rate_outlier=1
+spk15,100,100,11.1,17.0,-0.021,3528,0,other,dc_offset=100 noisy=86 too_quiet=41 narrowband=34 speaking_rate_outlier=1
+spk16,100,100,9.7,26.7,-0.031,2753,0,other,dc_offset=100 narrowband=67 clipping=2
+spk17,100,100,10.3,19.4,-0.021,4154,2,other,dc_offset=97 too_quiet=73 noisy=66 narrowband=10
+spk18,100,100,11.9,25.3,-0.021,4725,0,other,too_quiet=100 dc_offset=99 narrowband=2 noisy=1
+spk19,100,100,11.5,24.3,-0.02,3449,3,other,dc_offset=93 narrowband=19 clipping=3 noisy=3 speaking_rate_outlier=2 too_quiet=1
+spk20,100,100,13.1,24.2,-0.021,3871,1,other,dc_offset=99 narrowband=5 noisy=3 too_quiet=1 speaking_rate_outlier=1
+spk21,100,100,10.3,21.9,-0.021,4068,3,other,dc_offset=95 too_quiet=47 noisy=20 narrowband=8
+spk3,100,100,14.0,22.7,-0.005,3177,0,other,too_quiet=98 narrowband=45 noisy=6 speaking_rate_outlier=3
+spk23,100,100,10.9,24.9,-0.021,4226,1,other,dc_offset=98 noisy=30 narrowband=9
+spk24,100,100,11.8,19.8,-0.021,3505,0,other,dc_offset=100 noisy=55 too_quiet=51 narrowband=11 duration=1
+spk25,100,100,16.2,26.2,-0.021,3616,0,other,dc_offset=99 narrowband=28 speaking_rate_outlier=14 too_quiet=2 clipping=1
+spk26,100,100,13.2,19.2,-0.021,4597,0,other,dc_offset=99 noisy=64 too_quiet=58 narrowband=4 speaking_rate_outlier=2
+spk27,100,100,16.7,21.1,-0.021,2898,0,other,dc_offset=100 narrowband=56 noisy=23 too_quiet=15 speaking_rate_outlier=4 duration=3
+spk28,100,100,14.2,25.9,-0.021,3141,0,other,dc_offset=99 too_quiet=99 narrowband=30 noisy=5
+spk29,100,100,9.5,25.0,-0.021,4332,0,other,dc_offset=98 too_quiet=77 narrowband=9 noisy=2
+spk30,100,100,10.3,32.5,-0.021,3559,1,other,dc_offset=99 narrowband=25 noisy=2 too_quiet=1
+spk31,100,100,12.3,20.1,-0.021,3056,0,other,dc_offset=98 noisy=49 narrowband=47 too_quiet=7
+spk32,100,100,12.5,18.7,-0.021,2988,0,other,dc_offset=100 noisy=81 narrowband=52 too_quiet=45 speaking_rate_outlier=1
+spk4,100,100,11.2,25.5,-0.005,3177,2,other,too_quiet=89 narrowband=17 noisy=10 dc_offset=8
+spk33,100,100,11.5,24.8,-0.021,2757,0,other,dc_offset=100 narrowband=77 too_quiet=7 noisy=5
+spk34,100,100,13.7,19.0,-0.021,3392,0,other,dc_offset=100 noisy=76 too_quiet=32 narrowband=18 speaking_rate_outlier=2
+spk35,100,100,16.1,23.6,-0.021,3939,0,other,dc_offset=100 narrowband=19 noisy=4 too_quiet=1
+spk36,100,100,13.9,29.2,-0.021,3780,0,other,dc_offset=99 too_quiet=96 narrowband=8
+spk37,100,100,12.1,19.2,-0.021,4628,0,other,dc_offset=98 too_quiet=82 noisy=76 narrowband=4 speaking_rate_outlier=1
+spk38,100,100,13.3,29.1,-0.021,2668,0,other,dc_offset=100 narrowband=94 speaking_rate_outlier=2 clipping=1
+spk39,100,100,11.8,37.8,-0.021,3730,2,other,dc_offset=98 narrowband=3
+spk40,100,100,12.0,30.8,-0.021,3541,0,other,dc_offset=99 too_quiet=47 narrowband=27
+spk41,100,100,10.6,24.0,-0.021,3358,0,other,dc_offset=100 narrowband=28
+spk42,100,100,12.3,24.7,-0.021,3304,0,other,dc_offset=100 narrowband=41 noisy=1 too_quiet=1 speaking_rate_outlier=1
+spk5,100,100,11.3,22.5,-0.005,3054,0,other,too_quiet=86 narrowband=47 noisy=8 dc_offset=5
+spk43,100,100,10.7,17.2,-0.021,5516,0,other,dc_offset=98 noisy=95 too_quiet=85 narrowband=3
+spk44,100,100,12.6,20.8,-0.021,3441,0,other,dc_offset=100 noisy=27 narrowband=26 too_quiet=7 speaking_rate_outlier=1
+spk45,100,100,12.2,18.4,-0.021,2852,0,other,dc_offset=97 noisy=71 narrowband=59 too_quiet=32 speaking_rate_outlier=1
+spk46,100,100,10.5,15.1,-0.021,3585,0,other,noisy=99 dc_offset=99 too_quiet=94 narrowband=9
+spk47,100,100,12.0,27.0,-0.021,4203,1,other,dc_offset=99 narrowband=1
+spk48,100,100,11.6,28.1,-0.021,3608,2,other,dc_offset=97 narrowband=3 speaking_rate_outlier=1
+spk51,100,100,10.6,20.0,-0.021,5445,0,other,dc_offset=99 noisy=49 too_quiet=41 narrowband=3
+spk52,100,100,12.7,30.2,-0.021,2840,0,other,dc_offset=100 narrowband=66
+spk53,100,100,11.4,28.3,-0.021,2863,0,other,dc_offset=99 narrowband=70
+spk54,100,100,10.8,20.8,-0.021,3256,4,other,dc_offset=94 noisy=33 too_quiet=30 narrowband=13
+spk6,100,100,11.7,18.0,-0.005,3717,0,other,too_quiet=100 noisy=90 narrowband=22 speaking_rate_outlier=1
+spk55,100,100,12.7,42.7,-0.021,2621,1,other,dc_offset=97 narrowband=62
+spk56,100,100,10.9,20.0,-0.021,3277,1,other,dc_offset=98 noisy=50 narrowband=47 too_quiet=15
+spk57,100,100,8.2,22.7,-0.021,3622,5,other,dc_offset=93 narrowband=28 speaking_rate_outlier=10 noisy=5
+spk58,100,100,10.4,19.0,-0.021,2730,0,other,dc_offset=98 narrowband=82 too_quiet=71 noisy=68
+spk59,100,100,9.0,28.6,-0.021,2915,1,other,dc_offset=98 narrowband=55 noisy=1 clipping=1
+spk60,100,100,8.9,23.5,-0.021,3344,0,other,dc_offset=99 narrowband=39 noisy=10 too_quiet=10 speaking_rate_outlier=4
+spk61,100,100,9.3,19.1,-0.021,3379,0,other,dc_offset=97 too_quiet=65 noisy=64 narrowband=31
+spk62,100,100,9.9,21.1,-0.02,3549,3,other,dc_offset=94 noisy=28 narrowband=21 too_quiet=8
+spk63,100,100,9.0,20.1,-0.021,2818,1,other,dc_offset=98 narrowband=57 noisy=49 too_quiet=5 speaking_rate_outlier=1
+spk64,100,100,10.5,17.9,-0.021,3551,0,other,dc_offset=97 noisy=85 too_quiet=52 narrowband=23
+spk7,100,100,10.3,24.6,-0.005,1727,0,other,too_quiet=96 narrowband=85 noisy=5 speaking_rate_outlier=1
+spk65,100,100,14.6,22.5,-0.021,2766,0,other,dc_offset=100 narrowband=81 noisy=19 too_quiet=8 speaking_rate_outlier=2 duration=2
+spk66,100,100,9.3,25.0,-0.021,2771,0,other,dc_offset=98 narrowband=74 noisy=2
+spk67,100,100,11.8,21.6,-0.021,3243,2,other,dc_offset=97 narrowband=25 noisy=15 too_quiet=2
+spk68,100,100,10.1,25.6,-0.021,3136,1,other,dc_offset=97 narrowband=27 noisy=1
+spk69,100,100,9.3,17.9,-0.02,4224,1,other,dc_offset=94 noisy=85 too_quiet=73 narrowband=7 speaking_rate_outlier=1
+spk70,100,100,9.6,30.8,-0.021,2768,0,other,dc_offset=99 narrowband=87 speaking_rate_outlier=2
+spk71,100,100,11.7,27.8,-0.02,2931,0,other,dc_offset=97 narrowband=54 noisy=1
+spk72,100,100,15.3,20.4,-0.021,3305,0,other,dc_offset=99 noisy=44 too_quiet=44 narrowband=26 duration=2
+spk73,100,100,9.7,20.9,-0.021,3967,1,other,dc_offset=98 noisy=34 narrowband=11 too_quiet=10
+spk74,100,100,9.8,19.6,-0.021,4050,0,other,dc_offset=99 too_quiet=75 noisy=56 narrowband=13
+spk8,100,100,10.1,19.1,-0.005,3556,0,other,too_quiet=100 noisy=84 narrowband=28 speaking_rate_outlier=1
+spk75,100,100,10.5,18.0,-0.021,4552,0,other,dc_offset=96 too_quiet=82 noisy=69
+spk76,100,100,11.2,22.7,-0.021,4945,3,other,dc_offset=96 noisy=9 too_quiet=6
+spk77,100,100,9.1,28.1,-0.02,3752,6,other,dc_offset=93 noisy=1 too_quiet=1
+spk78,100,100,12.7,16.5,-0.021,4195,0,other,noisy=100 dc_offset=99 too_quiet=95 narrowband=13
+spk79,100,100,11.2,23.6,-0.021,3866,3,other,dc_offset=96 noisy=25 too_quiet=14 narrowband=6
+spk80,100,100,9.7,22.9,-0.021,2745,0,other,dc_offset=100 narrowband=66 noisy=11 too_quiet=2
+spk82,100,100,9.5,23.0,-0.021,4351,0,other,dc_offset=100 too_quiet=59 noisy=13 narrowband=2
+spk83,100,100,12.0,22.3,-0.02,3005,3,other,dc_offset=97 narrowband=49 noisy=3
+spk84,100,100,10.8,23.8,-0.021,2776,0,other,dc_offset=100 narrowband=68 noisy=1
+spk85,100,100,8.4,26.1,-0.124,3283,0,other,dc_offset=100 narrowband=35
+spk9,100,100,10.8,25.0,-0.005,1375,0,other,narrowband=88 too_quiet=67
+spk86,100,100,9.8,22.6,-0.124,2854,0,other,dc_offset=100 narrowband=58 noisy=24 clipping=1
+spk87,100,100,9.4,25.3,-0.124,3323,0,other,dc_offset=100 narrowband=28 noisy=2
+spk88,100,100,11.6,27.1,-0.123,3152,0,other,dc_offset=100 narrowband=20 duration=1
+spk89,100,100,11.4,24.6,-0.123,3174,0,other,dc_offset=100 noisy=18 narrowband=11
+spk90,100,100,11.6,24.8,-0.123,3086,0,other,dc_offset=100 narrowband=44 noisy=11 clipping=2
+spk91,100,100,11.9,29.0,-0.124,3364,0,other,dc_offset=100 narrowband=6
+spk92,100,100,14.2,23.0,-0.124,3146,0,other,dc_offset=100 narrowband=31 noisy=4 duration=2 speaking_rate_outlier=1
+spk93,100,100,12.8,23.2,-0.124,3226,0,other,dc_offset=100 narrowband=32 noisy=13
+spk94,100,100,11.2,24.1,-0.124,2973,0,other,dc_offset=100 narrowband=50 noisy=13 clipping=3 speaking_rate_outlier=1
+spk95,100,100,10.9,29.1,-0.124,2789,0,other,dc_offset=100 narrowband=78
+spk96,100,100,12.2,30.7,-0.124,3213,0,other,dc_offset=100 narrowband=14 clipping=2
+spk10,99,99,11.5,21.9,-0.005,3120,0,other,too_quiet=99 narrowband=27 noisy=4 speaking_rate_outlier=2
+spk110,45,45,4.2,19.4,-0.125,4510,0,other,dc_offset=45 noisy=24 narrowband=5 speaking_rate_outlier=2
+spk132,39,39,3.3,59.5,0.0,2866,14,common_voice,narrowband=25
+spk131,36,36,3.7,54.9,0.0,1860,6,common_voice,narrowband=30 speaking_rate_outlier=1
+spk130,33,33,3.4,68.3,-0.0,6566,29,common_voice,narrowband=4
+spk129,30,30,3.3,54.8,0.0,2724,8,common_voice,narrowband=22
+spk128,22,22,2.3,60.6,-0.0,4216,18,common_voice,narrowband=3 speaking_rate_outlier=1
+spk127,21,21,2.3,57.2,-0.0,5219,21,common_voice,
+spk126,20,20,2.0,43.5,0.0,3388,15,common_voice,narrowband=5
+spk183,18,18,2.6,29.7,-0.061,3630,0,other,dc_offset=18 narrowband=4
+spk184,18,18,2.2,31.3,-0.061,3525,0,other,dc_offset=18 clipping=3 narrowband=1
+spk185,18,18,2.1,21.9,-0.103,2933,0,other,dc_offset=18 narrowband=10 noisy=1
+spk186,18,18,2.1,25.0,-0.102,4363,0,other,dc_offset=18 narrowband=5 clipping=5
+spk187,18,18,2.2,27.5,-0.062,4068,0,other,dc_offset=18
+spk188,18,18,1.8,25.3,-0.104,3346,0,other,dc_offset=18 clipping=3
+spk189,18,18,2.6,19.3,-0.103,3686,0,other,dc_offset=18 noisy=13
+spk190,18,18,2.3,23.6,-0.103,6320,0,other,dc_offset=18
+spk191,18,18,2.4,18.8,-0.103,2772,0,other,dc_offset=18 noisy=12 narrowband=12 clipping=4
+spk193,18,18,1.8,29.7,-0.104,4495,0,other,dc_offset=18 clipping=15 narrowband=2
+spk194,18,18,2.7,15.6,-0.102,3763,0,other,noisy=18 dc_offset=18 narrowband=2
+spk195,18,18,1.8,31.5,-0.103,3629,0,other,dc_offset=18 narrowband=1
+spk196,18,18,2.3,15.0,-0.103,2991,0,other,noisy=18 dc_offset=18 narrowband=9
+spk197,18,18,1.9,31.8,-0.104,3138,0,other,dc_offset=18 narrowband=8
+spk198,18,18,2.4,29.5,-0.062,3154,0,other,dc_offset=18 narrowband=5
+spk199,18,18,2.3,30.9,-0.061,3901,0,other,dc_offset=18 clipping=12
+spk200,18,18,2.2,32.1,-0.103,2831,0,other,dc_offset=18 narrowband=13 clipping=3
+spk201,18,18,2.0,32.8,-0.062,3591,0,other,dc_offset=18
+spk202,18,18,2.1,16.0,-0.062,5340,0,other,noisy=18 dc_offset=18 narrowband=2
+spk192,17,17,2.1,26.8,-0.102,4306,0,other,dc_offset=17 clipping=1
+spk133,15,15,2.2,35.2,-0.0,8833,15,other,
+spk134,15,15,1.8,31.5,-0.0,731,0,other,narrowband=15
+spk135,15,15,1.6,33.0,-0.0,947,0,other,narrowband=15
+spk136,15,15,1.7,41.8,-0.0,4056,15,other,
+spk137,15,15,1.4,43.6,-0.0,4641,15,other,
+spk138,15,15,2.0,49.8,-0.0,1620,0,other,narrowband=15
+spk139,15,15,1.8,36.4,-0.0,650,0,other,narrowband=15
+spk140,15,15,1.5,45.2,-0.0,4688,15,other,
+spk141,15,15,1.9,52.1,-0.0,7846,13,other,speaking_rate_outlier=2
+spk142,15,15,1.9,55.2,-0.0,3754,11,other,narrowband=4
+spk143,15,15,1.7,31.6,-0.0,3100,8,other,narrowband=7
+spk144,15,15,2.8,41.5,-0.0,2175,3,other,narrowband=11 speaking_rate_outlier=1
+spk145,15,15,1.9,51.3,-0.0,1552,0,other,narrowband=15
+spk146,15,15,2.0,31.0,-0.0,1409,1,other,narrowband=14
+spk147,15,15,2.2,36.0,-0.0,1133,3,other,narrowband=12
+spk148,15,15,1.4,32.3,-0.0,6622,10,other,narrowband=5
+spk149,15,15,1.4,33.3,-0.0,2120,6,other,narrowband=9
+spk150,15,15,1.5,33.6,-0.0,15472,13,other,speaking_rate_outlier=2
+spk151,15,15,1.4,44.0,-0.0,5162,14,other,narrowband=1
+spk152,15,15,2.3,41.2,-0.0,4230,10,other,narrowband=4 speaking_rate_outlier=1
+spk153,15,15,1.8,35.9,-0.0,2021,2,other,narrowband=13 speaking_rate_outlier=1
+spk154,15,15,1.8,29.3,-0.0,3252,7,other,narrowband=7 speaking_rate_outlier=1
+spk155,15,15,1.6,34.4,-0.0,9686,11,other,speaking_rate_outlier=4
+spk156,15,15,1.6,39.4,-0.0,7915,9,other,speaking_rate_outlier=5 narrowband=2
+spk157,15,15,2.2,46.8,-0.0,1277,0,other,narrowband=15
+spk158,15,15,2.5,42.4,0.0,1709,1,other,narrowband=14
+spk159,15,15,1.7,32.0,-0.0,1728,1,other,narrowband=14
+spk160,15,15,1.9,41.9,-0.0,753,0,other,narrowband=15
+spk161,15,15,1.5,23.9,-0.0,1230,0,other,narrowband=15 speaking_rate_outlier=1
+spk162,15,15,2.3,50.2,-0.0,1505,1,other,narrowband=14
+spk163,15,15,1.6,31.2,-0.0,15505,15,other,
+spk165,15,15,1.6,54.0,-0.0,932,0,other,narrowband=15 repeated_text=2
+spk166,15,15,1.9,35.2,-0.0,1524,0,other,narrowband=15
+spk167,15,15,1.7,45.5,-0.0,2783,6,other,narrowband=9
+spk169,15,15,2.0,36.6,-0.0,1551,2,other,narrowband=13
+spk170,15,15,2.7,39.6,-0.0,1591,2,other,narrowband=13 speaking_rate_outlier=1
+spk171,15,15,1.8,31.1,-0.0,881,0,other,narrowband=15 speaking_rate_outlier=1
+spk172,15,15,2.1,36.0,-0.0,757,0,other,narrowband=15 speaking_rate_outlier=5
+spk173,15,15,1.7,30.3,-0.0,6122,12,other,narrowband=2 speaking_rate_outlier=1
+spk174,15,15,1.9,24.2,-0.0,6637,7,other,speaking_rate_outlier=8 too_quiet=3 noisy=1
+spk175,15,15,2.9,26.8,-0.0,6894,15,other,
+spk176,15,15,2.3,36.1,-0.0,8674,14,other,narrowband=1
+spk177,15,15,2.0,36.9,-0.0,1983,1,other,narrowband=14
+spk178,15,15,1.7,39.7,-0.0,6595,14,other,speaking_rate_outlier=1
+spk179,15,15,2.0,46.9,-0.0,2939,7,other,narrowband=8
+spk180,15,15,1.9,40.5,-0.0,6081,15,other,
+spk181,15,15,2.2,29.2,-0.0,1474,0,other,narrowband=15
+spk182,15,15,1.9,56.8,-0.0,1202,0,other,narrowband=15
+spk164,14,14,1.9,31.8,-0.0,3251,7,other,narrowband=7
+spk168,14,14,1.5,51.7,-0.0,4745,10,other,narrowband=3 speaking_rate_outlier=1
+spk98,11,11,1.2,23.9,-0.125,2609,0,other,dc_offset=11 narrowband=9 speaking_rate_outlier=1
+spk118,5,5,0.5,48.1,0.0,1565,0,common_voice,narrowband=5
+spk119,5,5,0.6,64.3,0.0,2164,0,common_voice,narrowband=5
+spk120,5,5,0.6,68.7,-0.0,5404,5,common_voice,
+spk121,5,5,0.5,73.2,0.0,5517,5,common_voice,
+spk122,5,5,0.6,59.6,-0.0,2600,2,common_voice,narrowband=3
+spk123,5,5,0.5,56.2,0.0,7225,5,common_voice,
+spk124,5,5,0.5,44.9,0.0,697,0,common_voice,narrowband=5
+spk125,5,5,0.6,53.6,-0.0,3770,4,common_voice,narrowband=1
+spk117,4,4,0.5,72.9,0.0,5814,4,common_voice,
+spk116,3,3,0.4,63.7,0.0,798,0,common_voice,narrowband=3
+spk115,2,2,0.2,51.7,0.0,3442,1,common_voice,narrowband=1
+spk113,1,1,0.1,30.3,-0.0,5323,0,common_voice,too_quiet=1
+spk114,1,1,0.2,50.6,-0.0,2732,0,common_voice,narrowband=1

@@ -54,12 +54,31 @@ def _expand_ethiopic(match):
     return _spell_number(total + current)
 
 
+_ABBREVIATIONS = {
+    "ዓ.ም.": "ዓመተ ምህረት", "ዓ.ም": "ዓመተ ምህረት", "ዓ.ዓ.": "ዓመተ ዓለም", "ዓ.ዓ": "ዓመተ ዓለም",
+    "ዶ/ር": "ዶክተር", "ት/ቤት": "ትምህርት ቤት", "ጽ/ቤት": "ጽህፈት ቤት",
+}
+# Not preceded/followed by a Latin letter (codes such as "B12" are left alone). Ethiopic
+# prefixes and suffixes stay attached: "በ2010" -> "በሁለት ሺህ አስር".
+_NUMBER = re.compile(r"(?<![A-Za-z\d])\d+(?:,\d{3})*(?:\.\d+)?(?![A-Za-z\d])")
+
+
+def _expand_number(match):
+    whole, _, decimals = match.group().replace(",", "").partition(".")
+    words = _spell_number(int(whole))
+    if decimals:
+        words += " ነጥብ " + " ".join(_ONES[int(digit)] for digit in decimals)
+    return words
+
+
 def normalize_amharic(text, canonicalize_homophones=False):
-    """Expand common numerals and normalize Unicode/spacing; homophone folding is opt-in."""
+    """Expand numerals and a few unambiguous abbreviations, and normalize Unicode/spacing; homophone folding is opt-in."""
     text = unicodedata.normalize("NFC", str(text))
     text = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text)
     text = re.sub(r"[፩-፻፼]+", _expand_ethiopic, text)
-    text = re.sub(r"(?<!\w)\d[\d,]*(?!\w)", lambda m: _spell_number(int(m.group().replace(",", ""))), text)
+    for abbreviation, expansion in _ABBREVIATIONS.items():
+        text = text.replace(abbreviation, expansion)
+    text = _NUMBER.sub(_expand_number, text)
     text = text.translate(_HOMOPHONES) if canonicalize_homophones else text
     text = text.translate(str.maketrans({"፣": " ", "።": " ", "፧": " ", "፡": " ", "፤": " "}))
     return re.sub(r"\s+", " ", text).strip()

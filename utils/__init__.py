@@ -1,3 +1,4 @@
+from . import romanizer_cache  # noqa: F401  (patches the slow per-sentence romanizer reload)
 from .plot import plot_alignment_to_numpy, plot_spectrogram_to_numpy
 from .configuration_vits import VitsConfig
 from .feature_extraction_vits import VitsFeatureExtractor
