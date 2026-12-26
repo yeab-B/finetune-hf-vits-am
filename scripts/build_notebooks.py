@@ -40,10 +40,20 @@ if not has_code(PROJECT):
     else:
         run("git", "clone", GIT_URL, PROJECT)
 assert has_code(PROJECT), "Project code with scripts/evaluate.py not found (attach the code bundle or push to GitHub)."
+if (PROJECT / ".git").is_dir():
+    run("git", "-C", PROJECT, "pull", "--ff-only")
 
 found = [p.parent for p in INPUT.glob("**/splits.json")]
-assert found, "Attach the prepared dataset (train/validation/test parquet + splits.json) as a Kaggle Dataset."
-DATA = found[0]
+if found:
+    DATA = found[0]
+else:
+    # Only the raw corpus is attached: rebuild the same split from the manifest in the repository.
+    raw = [p.parent for p in INPUT.glob("**/CAC_DA_TTS_am.csv")]
+    assert raw, "Attach either the prepared dataset (mms_amh_data.zip) or the raw amharic_dataset folder."
+    DATA = STORE / "dataset"
+    if not (DATA / "splits.json").is_file():
+        py("-m", "pip", "install", "-q", "-r", "requirements.txt")
+        py("scripts/dataset_from_manifest.py", "--raw", raw[0], "--out", DATA)
 RUN = STORE / "runs" / "spk111_5ep"
 
 # Continue a previous session: attach that session's output as input; it is copied here once.

@@ -64,6 +64,43 @@ def assign_splits(rows, seed, val_ratio=0.05, test_ratio=0.05):
     return splits
 
 
+def write_parquet(splits, out):
+    """Prepare each clip and write <split>.parquet. Returns minutes of audio per split."""
+    from datasets import Audio, Dataset
+
+    out.mkdir(parents=True, exist_ok=True)
+    minutes = {}
+    for name, rows in splits.items():
+        records, seconds = [], 0.0
+        for row in rows:
+            audio = prepare_audio(row["path"])
+            seconds += len(audio) / RATE
+            buffer = io.BytesIO()
+            sf.write(buffer, audio, RATE, format="WAV", subtype="PCM_16")
+            records.append({"audio": {"bytes": buffer.getvalue(), "path": f"{row['wav_id']}.wav"},
+                            "text": row["text"], "wav_id": row["wav_id"]})
+        Dataset.from_list(records).cast_column("audio", Audio(sampling_rate=RATE)).to_parquet(str(out / f"{name}.parquet"))
+        minutes[name] = round(seconds / 60, 2)
+    return minutes
+
+
+def write_extended_text(all_rows, speaker, seed, count, out):
+    """Unseen sentences (never read by the training speaker) for a larger text-only test.
+
+    It measures whether general Amharic ability was retained. `all_rows` need "speaker" and "text".
+    """
+    seen = {normalize_for_scoring(r["text"]) for r in all_rows if r["speaker"] == speaker}
+    texts = {}
+    for row in all_rows:
+        key = normalize_for_scoring(row["text"])
+        if (row["speaker"] != speaker and key not in seen and 5 <= len(key.split()) <= 20
+                and not any(c.isdigit() or c.isascii() and c.isalpha() for c in row["text"])):
+            texts.setdefault(key, row["text"])
+    chosen = random.Random(seed).sample(sorted(texts), min(count, len(texts)))
+    (out / "extended_text_test.txt").write_text("\n".join(texts[k] for k in chosen) + "\n", encoding="utf-8")
+    return len(chosen)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--speaker", required=True)
@@ -101,22 +138,8 @@ def main():
     if min(len(v) for v in splits.values()) < 1:
         raise ValueError("A split is empty; this speaker does not have enough usable clips.")
 
-    from datasets import Audio, Dataset
-
     out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    minutes = {}
-    for name, rows in splits.items():
-        records, seconds = [], 0.0
-        for row in rows:
-            audio = prepare_audio(row["path"])
-            seconds += len(audio) / RATE
-            buffer = io.BytesIO()
-            sf.write(buffer, audio, RATE, format="WAV", subtype="PCM_16")
-            records.append({"audio": {"bytes": buffer.getvalue(), "path": f"{row['wav_id']}.wav"},
-                            "text": row["text"], "wav_id": row["wav_id"]})
-        Dataset.from_list(records).cast_column("audio", Audio(sampling_rate=RATE)).to_parquet(str(out / f"{name}.parquet"))
-        minutes[name] = round(seconds / 60, 2)
+    minutes = write_parquet(splits, out)
 
     with open(reports / f"splits_{args.speaker}.csv", "w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
@@ -125,24 +148,14 @@ def main():
             for row in sorted(rows, key=lambda r: r["wav_id"]):
                 writer.writerow([name, row["wav_id"], row["f0"], row["reasons"], row["text"]])
 
-    # Unseen sentences (never read by the training speaker) for a larger text-only test:
-    # it measures whether general Amharic ability was retained.
-    seen = {normalize_for_scoring(r["text"]) for r in clips}
-    pool_texts = {}
-    for row in all_clips:
-        key = normalize_for_scoring(row["text"])
-        if (row["speaker"] != args.speaker and key not in seen and 5 <= len(key.split()) <= 20
-                and not any(c.isdigit() or c.isascii() and c.isalpha() for c in row["text"])):
-            pool_texts.setdefault(key, row["text"])
-    chosen = random.Random(args.seed).sample(sorted(pool_texts), min(args.extended_sentences, len(pool_texts)))
-    (out / "extended_text_test.txt").write_text("\n".join(pool_texts[k] for k in chosen) + "\n", encoding="utf-8")
+    chosen = write_extended_text(all_clips, args.speaker, args.seed, args.extended_sentences, out)
 
     summary = {
         "speaker": args.speaker, "seed": args.seed, "clips_for_speaker": len(clips),
         "usable": len(kept), "excluded": len(excluded),
         "exclusion_reasons": dict(collections.Counter(x for r in excluded for x in r["reasons"].split(";"))),
         "split_clips": {k: len(v) for k, v in splits.items()}, "split_minutes": minutes,
-        "extended_text_sentences": len(chosen),
+        "extended_text_sentences": chosen,
     }
     for target in (reports / f"splits_{args.speaker}.json", out / "splits.json"):
         target.write_text(json.dumps(summary, indent=2), encoding="utf-8")
